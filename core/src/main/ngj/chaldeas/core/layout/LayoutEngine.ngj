@@ -1,0 +1,318 @@
+package chaldeas.core.layout;
+
+import chaldeas.core.model.Point;
+import chaldeas.core.model.RawNode;
+import chaldeas.core.model.RawEdge;
+import chaldeas.core.model.RawView;
+import chaldeas.core.model.InspectionViolation;
+import chaldeas.core.model.RawWorkspaceSnapshot;
+import chaldeas.core.model.GraphNode;
+import chaldeas.core.model.GraphEdge;
+import chaldeas.core.model.BreadcrumbItem;
+import chaldeas.core.model.GraphView;
+import chaldeas.core.model.ViewSummary;
+import chaldeas.core.model.WorkspaceState;
+import chaldeas.core.model.NodePositionUpdate;
+import chaldeas.core.model.EdgeVerticesUpdate;
+import chaldeas.core.model.LayoutUpdateRequest;
+
+public fn indexViews(views: List<RawView>) -> Map<String, RawView> effects() {
+    var acc: Map<String, RawView> = Map.empty();
+    var idx: Int = 0;
+    val total: Int = views.length();
+    while (idx < total) {
+        acc = match (views.get(idx)) {
+            case Some(v) => { acc.put(v.key, v) },
+            case None() => { acc }
+        };
+        idx = idx + 1;
+    };
+    return acc;
+}
+
+public fn selectActiveViewKey(
+    views: List<RawView>,
+    viewsByKey: Map<String, RawView>,
+    requestedViewKey: Option<String>
+) -> Option<String> effects() {
+    val requestedMatch: Option<String> = match (requestedViewKey) {
+        case Some(reqKey) => {
+            if (viewsByKey.containsKey(reqKey)) {
+                Some(reqKey)
+            } else {
+                None()
+            }
+        },
+        case None() => { None() }
+    };
+    return match (requestedMatch) {
+        case Some(k) => { Some(k) },
+        case None() => {
+            match (views.head()) {
+                case Some(first) => { Some(first.key) },
+                case None() => { None() }
+            }
+        }
+    };
+}
+
+public fn buildBreadcrumbs(
+    viewsByKey: Map<String, RawView>,
+    startViewKey: String
+) -> List<BreadcrumbItem> effects() {
+    var trailRev: List<BreadcrumbItem> = Nil();
+    var visited: Map<String, Bool> = Map.empty();
+    var cursor: Option<String> = Some(startViewKey);
+    var guardSteps: Int = 0;
+
+    while (guardSteps < 16) {
+        val nextCursor: Option<String> = match (cursor) {
+            case Some(currKey) => {
+                if (visited.containsKey(currKey)) {
+                    None()
+                } else {
+                    match (viewsByKey.get(currKey)) {
+                        case Some(v) => {
+                            visited = visited.put(currKey, true);
+                            val label = if (v.title.isEmpty()) { v.key } else { v.title };
+                            trailRev = trailRev.append(BreadcrumbItem(v.key, label));
+                            v.parentViewKey
+                        },
+                        case None() => { None() }
+                    }
+                }
+            },
+            case None() => { None() }
+        };
+        cursor = nextCursor;
+        guardSteps = guardSteps + 1;
+    };
+
+    return trailRev.reverse();
+}
+
+public fn tierForNode(node: RawNode) -> Int effects() {
+    if (node.kind == "Person") {
+        return 0;
+    };
+    if (node.tags.contains("External")) {
+        return 2;
+    };
+    if (node.kind == "SoftwareSystem" || node.kind == "Container" || node.kind == "Component") {
+        return 1;
+    };
+    if (node.kind == "DeploymentNode" || node.kind == "InfrastructureNode") {
+        return 1;
+    };
+    return 2;
+}
+
+public fn isHorizontalDirection(direction: Option<String>) -> Bool effects() {
+    return match (direction) {
+        case Some(dir) => {
+            val upper = dir.toUpperCase();
+            upper == "LEFTRIGHT" || upper == "RIGHTLEFT" || upper == "LR" || upper == "RL"
+        },
+        case None() => { false }
+    };
+}
+
+public fn computeFallbackNodes(
+    rawNodes: List<RawNode>,
+    horizontal: Bool
+) -> List<GraphNode> effects() {
+    val tier0 = rawNodes.filter((n: RawNode) => { !n.hasManualPos && tierForNode(n) == 0 });
+    val tier1 = rawNodes.filter((n: RawNode) => { !n.hasManualPos && tierForNode(n) == 1 });
+    val tier2 = rawNodes.filter((n: RawNode) => { !n.hasManualPos && tierForNode(n) >= 2 });
+
+    var autoPositions: Map<String, Point> = Map.empty();
+    autoPositions = placeTier(autoPositions, tier0, 0, horizontal);
+    autoPositions = placeTier(autoPositions, tier1, 1, horizontal);
+    autoPositions = placeTier(autoPositions, tier2, 2, horizontal);
+
+    return for (n <- rawNodes) yield {
+        if (n.hasManualPos) {
+            GraphNode(
+                n.id,
+                n.name,
+                n.kind,
+                n.description,
+                n.technology,
+                n.tags,
+                n.parentId,
+                n.drilldownViewKey,
+                n.x,
+                n.y,
+                true
+            )
+        } else {
+            val pos = match (autoPositions.get(n.id)) {
+                case Some(pt) => { pt },
+                case None() => { Point(80.0, 80.0) }
+            };
+            GraphNode(
+                n.id,
+                n.name,
+                n.kind,
+                n.description,
+                n.technology,
+                n.tags,
+                n.parentId,
+                n.drilldownViewKey,
+                pos.x,
+                pos.y,
+                false
+            )
+        }
+    };
+}
+
+public fn placeTier(
+    existing: Map<String, Point>,
+    tierNodes: List<RawNode>,
+    tierIndex: Int,
+    horizontal: Bool
+) -> Map<String, Point> effects() {
+    var acc: Map<String, Point> = existing;
+    val count: Int = tierNodes.length();
+    var i: Int = 0;
+    val stepX: Double = 320.0;
+    val stepY: Double = 230.0;
+    val maxPerRow: Int = 4;
+
+    while (i < count) {
+        acc = match (tierNodes.get(i)) {
+            case Some(node) => {
+                val lane: Int = i % maxPerRow;
+                val subRow: Int = i / maxPerRow;
+                val px: Double = if (horizontal) {
+                    80.0 + (tierIndex.toDouble() * 360.0) + (subRow.toDouble() * 320.0)
+                } else {
+                    80.0 + (lane.toDouble() * stepX)
+                };
+                val py: Double = if (horizontal) {
+                    80.0 + (lane.toDouble() * stepY)
+                } else {
+                    80.0 + ((tierIndex * 2 + subRow).toDouble() * 190.0)
+                };
+                acc.put(node.id, Point(px, py))
+            },
+            case None() => { acc }
+        };
+        i = i + 1;
+    };
+    return acc;
+}
+
+public fn projectViewToGraph(
+    view: RawView,
+    viewsByKey: Map<String, RawView>
+) -> GraphView effects() {
+    val breadcrumbs = buildBreadcrumbs(viewsByKey, view.key);
+    val horizontal = isHorizontalDirection(view.autoLayoutDirection);
+    val graphNodes = computeFallbackNodes(view.nodes, horizontal);
+    val graphEdges = for (e <- view.edges) yield {
+        GraphEdge(e.id, e.sourceId, e.targetId, e.description, e.technology, e.vertices)
+    };
+    return GraphView(
+        view.key,
+        view.viewType,
+        view.title,
+        view.description,
+        breadcrumbs,
+        graphNodes,
+        graphEdges
+    );
+}
+
+public fn buildViewSummaries(views: List<RawView>) -> List<ViewSummary> effects() {
+    return for (v <- views) yield {
+        ViewSummary(
+            v.key,
+            v.viewType,
+            v.title,
+            v.parentViewKey,
+            v.nodes.length(),
+            v.edges.length()
+        )
+    };
+}
+
+public fn filterActionableViolations(
+    violations: List<InspectionViolation>
+) -> List<InspectionViolation> effects() {
+    return violations.filter((v: InspectionViolation) => {
+        val sev = v.severity.toUpperCase();
+        sev == "ERROR" || sev == "WARNING" || sev == "INFO"
+    });
+}
+
+public fn buildWorkspaceState(
+    snapshot: RawWorkspaceSnapshot,
+    requestedViewKey: Option<String>,
+    parseTimeMs: Long
+) -> WorkspaceState effects() {
+    val viewsByKey = indexViews(snapshot.views);
+    val summaries = buildViewSummaries(snapshot.views);
+    val filteredViolations = filterActionableViolations(snapshot.violations);
+    val selectedKeyOpt = selectActiveViewKey(snapshot.views, viewsByKey, requestedViewKey);
+
+    val activeKey: String = match (selectedKeyOpt) {
+        case Some(k) => { k },
+        case None() => { "" }
+    };
+
+    val activeGraph: Option<GraphView> = match (selectedKeyOpt) {
+        case Some(k) => {
+            match (viewsByKey.get(k)) {
+                case Some(rv) => { Some(projectViewToGraph(rv, viewsByKey)) },
+                case None() => { None() }
+            }
+        },
+        case None() => { None() }
+    };
+
+    return WorkspaceState(
+        snapshot.workspaceName,
+        snapshot.workspaceDescription,
+        activeKey,
+        summaries,
+        activeGraph,
+        filteredViolations,
+        parseTimeMs
+    );
+}
+
+public fn snapCoordinate(v: Double) -> Double effects() {
+    val scaled: Double = if (v >= 0.0) { v + 0.5 } else { v - 0.5 };
+    return scaled.toInt().toDouble();
+}
+
+public fn normalizeLayoutRequest(req: LayoutUpdateRequest) -> LayoutUpdateRequest effects() {
+    var dedup: Map<String, NodePositionUpdate> = Map.empty();
+    var idx: Int = 0;
+    val total: Int = req.nodes.length();
+    while (idx < total) {
+        dedup = match (req.nodes.get(idx)) {
+            case Some(u) => {
+                val trimmedId = u.id.trim();
+                if (trimmedId.isEmpty()) {
+                    dedup
+                } else {
+                    dedup.put(trimmedId, NodePositionUpdate(trimmedId, snapCoordinate(u.x), snapCoordinate(u.y)))
+                }
+            },
+            case None() => { dedup }
+        };
+        idx = idx + 1;
+    };
+
+    val normalizedEdges = for (edge <- req.edges) yield {
+        val snappedVerts = for (pt <- edge.vertices) yield {
+            Point(snapCoordinate(pt.x), snapCoordinate(pt.y))
+        };
+        EdgeVerticesUpdate(edge.id.trim(), snappedVerts)
+    };
+
+    return LayoutUpdateRequest(req.viewKey.trim(), dedup.values(), normalizedEdges);
+}

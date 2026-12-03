@@ -14,7 +14,7 @@
 
 ### 1.2. プロダクトのアイデンティティ
 
-本プロダクトは単なる「作図ツール」でも汎用「Wiki（Notion型）」でもなく、「Gitリポジトリ内のコードと密結合した設計資産（モデル・図・仕様・ADR）を、人間とAIが双方向・シームレスに育てる Docs-as-Code プラットフォーム（Web/PWA）」と定義する。
+本プロダクト（**Chaldeas**）は単なる「作図ツール」でも汎用「Wiki（Notion型）」でもなく、「Gitリポジトリ内のコードと密結合した設計資産（モデル・図・仕様・ADR）を、人間とAIが双方向・シームレスに育てる Docs-as-Code プラットフォーム（Web/PWA）」と定義する。
 
 ---
 
@@ -53,18 +53,18 @@
 
 #### B. 双方向シームレス・スタジオ（Studio Mode）
 
-- **3ペイン統合エディタ**: 左ペインにコードエディタ（DSL/Markdown + Diff表示）、中央にdraw.ioライクなキャンバス、右ペインにインスペクタ＆AIチャットを配置する。
-- **draw.ioライクな操作性**: スナップグリッド、スマート整列ガイド、複数選択移動、矢印Waypointの自由編集、ELK/Dagreアルゴリズムによる自動整列リセットを提供する。
+- **3ペイン統合エディタ（Phase 1では2ペインから開始）**: 左ペインにコードエディタ（DSL/Markdown + Diff表示）、中央にdraw.ioライクなキャンバス、右ペインにインスペクタ＆AIチャットを配置する。
+- **draw.ioライクな操作性**: スナップグリッド、スマート整列ガイド、複数選択移動、矢印Waypointの自由編集、自動整列リセットを提供する。
 - **テキスト ⇔ GUI 双方向同期**:
   - テキスト編集時は300msデバウンスでパースし、既存座標を維持したままキャンバスを差分更新する。
-  - GUI上のドラッグ配置変更は `workspace.json` のみを即時更新する。
-  - GUI上の新規要素・関係線追加は、対応するDSLブロック末尾へ構文をAST逆反映する。
+  - GUI上のドラッグ配置変更は `workspace.json` のみを即時更新し、`workspace.dsl` には一切変更を加えない。
+  - GUI上の新規要素・関係線追加は、対応するDSLブロック末尾へ構文をAST逆反映する（Phase 3）。
 
 #### C. 表現力とテーマ着せ替え（Visualization & Themes）
 
 - **マルチモード表示切替**: ワンクリックで以下の表示モードを切り替える。
   - **Strict C4 Mode**: 抽象度と責務のレビューに特化した標準ボックス表示。
-  - **Rich Cloud Mode**: 公式テーマJSON（GCP / AWS / OCI / Kubernetes等）や `technology` 属性に基づき、クラウドサービス公式SVGアイコン・インスタンス数バッジ・サブネット枠線を表示するプレゼン・インフラ詳細向け表示。
+  - **Rich Cloud Mode**: 公式テーマJSON（GCP / AWS / OCI / Kubernetes等、オフラインキャッシュ対応）や `technology` 属性に基づき、クラウドサービス公式SVGアイコン・インスタンス数バッジ・サブネット枠線を表示するプレゼン・インフラ詳細向け表示。
 - **マルチダイアグラム拡張**: C4モデルに加え、シーケンス図やフローチャート用のMermaid / D2埋め込みレンダリングも同一ワークスペース内でサポートする。
 
 #### D. AIエージェント連携（ACP / MCP Integration）
@@ -76,14 +76,16 @@
 ### 3.2. 非機能要件（Non-Functional Requirements）
 
 - **Gitローカルファースト＆オフライン動作**: クラウドDBへのロックインを排除し、ローカルファイルシステム上のGitリポジトリを直接読み書きする。PWA（Progressive Web App）としてローカル起動・空間ブラウザ（XR）での利用にも対応する。
-- **高レスポンス性能**: DSL編集からキャンバス再描画までのラウンドトリップを **500ms以内** に抑え、タイピング体験を阻害しない。
-- **100%本家互換性**: DSLパーサーやルール検査エンジンは独自再実装せず、本家 `structurizr-dsl` ライブラリをコアに採用して互換性を保証する。
+- **単一 JVM ランタイムによるシンプル運用**: 実行時のローカルバックエンドは **JDK 25 上の単一 JVM プロセス** に統一する（Node.js はフロントエンドのビルド時・開発時のみ使用し、実行時は不要）。
+- **高レスポンス性能**: 300msデバウンス後のDSLパースからキャンバス再描画までのラウンドトリップを **500ms以内** に抑え、タイピング体験を阻害しない。
+- **100%本家互換性**: DSLパーサーやルール検査エンジンは独自再実装せず、本家 `structurizr-dsl` / `structurizr-core` / `structurizr-client` / `structurizr-inspection` ライブラリ（Apache-2.0）を直接組み込んで互換性を保証する。
+- **ローカルセキュリティ境界**: `127.0.0.1` バインドを既定とし、外部オリジンからの CSRF / DNS Rebinding / 不正 WebSocket 接続を防ぐため、`Origin` 検証・セッション CSRF トークン検証・リポジトリルート配下へのパス正規化閉じ込めを必須とする。
 
 ---
 
 ## 4. 基本システムアーキテクチャ
 
-ローカル環境で完結する「Webフロントエンド（React/TS） ＋ ローカルブリッジサーバー（Java 21 + Node/TS）」のハイブリッド構成を採用する。
+ローカル環境で完結する **「Webフロントエンド（React 19 / TS） ＋ 単一 JVM ローカルサーバー（JDK 25 + NGJ v0.3）」** 構成を採用する。設計判断の詳細は [ADR-0001](adr/0001-single-jvm-ngj-architecture.md) を参照。
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
@@ -91,24 +93,37 @@
 │  ┌──────────────────────┐  ┌───────────────────────┐  ┌───────────────────┐  │
 │  │ Navigation & Docs    │  │ Studio Canvas         │  │ AI & Inspector    │  │
 │  │ - Markdown + Live C4 │  │ - React Flow (xyflow) │  │ - ACP Chat Client │  │
-│  │ - Monaco Editor/Diff │  │ - Custom Cloud Nodes  │  │ - Inspection List │  │
+│  │ - Monaco Editor/Diff │  │ - C4 / Cloud Nodes    │  │ - Inspection List │  │
 │  └──────────┬───────────┘  └──────────┬────────────┘  └─────────┬─────────┘  │
 └─────────────┼─────────────────────────┼─────────────────────────┼────────────┘
-              │               WebSocket (JSON-RPC 2.0)            │
+              │         HTTP + WebSocket (JSON-RPC 2.0)           │
               ▼                         ▼                         ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│ Local Backend Bridge (localhost)                                             │
-│  ┌────────────────────────────────────┐  ┌────────────────────────────────┐  │
-│  │ Structurizr Engine Service (Java21)│  │ Workspace & Agent Hub (TS/Node)│  │
-│  │ - structurizr-dsl Parser           │  │ - Git Repo File Watcher        │  │
-│  │ - Model + Layout (.json) Merger    │  │ - ACP Bridge (agy acp / CLI)   │  │
-│  │ - Inspection & Theme Resolver      │  │ - Structurizr MCP Server       │  │
-│  └────────────────────────────────────┘  └────────────────────────────────┘  │
-└──────────────────────────────────────────────────────────────────────────────┘
-              │                                                   │
+│ Single JVM Local Backend (JDK 25 — Gradle Multi-Module)                      │
+│  ┌────────────────────────────────────────────────────────────────────────┐  │
+│  │ :server (Java 25 / Javalin)                                            │  │
+│  │ - HTTP/WS JSON-RPC Router, Static SPA Serving, Origin/Token Guard      │  │
+│  │ - Local File Watcher (WatchService -> WS Push)                         │  │
+│  └───────────────────────────────────┬────────────────────────────────────┘  │
+│                                      ▼                                       │
+│  ┌────────────────────────────────────────────────────────────────────────┐  │
+│  │ :core (NGJ v0.3, --target=java25)                                      │  │
+│  │ - Domain Model (record/enum ADT, @derive(JsonCodec))                   │  │
+│  │ - Pure Layout Merger & Hierarchy / Breadcrumb Resolver (effects())     │  │
+│  │ - Workspace Orchestration (effects(FsRead, FsWrite, Clock))            │  │
+│  └───────────────────────────────────┬────────────────────────────────────┘  │
+│                                      │ @java_adapter (Declared Trust Boundary)
+│                                      ▼                                       │
+│  ┌────────────────────────────────────────────────────────────────────────┐  │
+│  │ :host-adapters (Java 25)                                               │  │
+│  │ - structurizr-dsl / structurizr-client / structurizr-inspection Bridge │  │
+│  │ - Confined File I/O, (Phase 3) MCP Java SDK / ACP Java SDK Bridges     │  │
+│  └───────────────────────────────────┬────────────────────────────────────┘  │
+└──────────────────────────────────────┼───────────────────────────────────────┘
+              ┌────────────────────────┴──────────────────────────┐
               ▼                                                   ▼
 ┌──────────────────────────────────────┐   ┌───────────────────────────────────┐
-│ Local Git Repository                 │   │ External / Local AI Agents        │
+│ Local Git Repository                 │   │ External / Local AI Agents (Ph3)  │
 │  ├── docs/architecture/              │   │  - Antigravity CLI (agy acp)      │
 │  │    ├── workspace.dsl  (論理モデル)│   │  - Claude Code / Gemini CLI       │
 │  │    └── workspace.json (座標データ)│   └───────────────────────────────────┘
@@ -119,22 +134,28 @@
 
 ### 4.1. コンポーネント別の設計詳細
 
-- **Structurizr Engine Service（Java 21 / GraalVM Native Image対応）**
-  - 本家 `structurizr-dsl` と `structurizr-inspection` を内包する常駐プロセス（または高速なローカルHTTP/Unixドメインソケットサーバー）。
-  - フロントエンドから送られたDSL文字列をインメモリでパースし、ディスク上の `workspace.json` から既存の座標（`x`, `y`）およびエッジ制御点を抽出・マージして、React Flowがそのまま描画できるJSONグラフ構造へ変換して返す。
-- **Workspace & Agent Hub（TypeScript / Node.js）**
-  - **ファイル監視とGit連携**: リポジトリ内の `.dsl`, `.json`, `.md` の変更を監視し、外部エディタやAIエージェントがファイルを直接書き換えた場合も即座にWebフロントエンドへPush通知する。
-  - **ACP / MCP ブリッジ**: フロントエンドのチャットUIからの指示を受け取り、ローカルの `agy acp` 等のエージェントプロセスへコンテキスト付きで中継する。同時に、エージェントが呼び出すための Structurizr MCP Server（`validate_dsl`, `inspect_model`, `get_view_context`）を提供する。
-- **Frontend Canvas & Document Engine（React + React Flow + Monaco Editor）**
+- **`:host-adapters`（Java 25 — 信頼境界アダプター層）**
+  - 本家 `structurizr-dsl`・`structurizr-core`・`structurizr-client`・`structurizr-inspection` を直接組み込み、DSL 文字列のインメモリパース、ディスク上の `workspace.json` との座標マージ・書き戻し、Inspection 実行を担当する。
+  - NGJ の `@java_adapter` 契約に従い、`public static` メソッドとしてプリミティブ／JSON 文字列境界のみを公開し、Structurizr の可変 Java オブジェクトモデルやファイルシステム操作を `:core` から隔離する。
+  - Phase 3 では公式 **MCP Java SDK**（`io.modelcontextprotocol.sdk`）および **ACP Java SDK**（`agentclientprotocol/java-sdk`）のアダプターもこの層に配置する。
+- **`:core`（NGJ v0.3 / `dev.ngj` Gradle プラグイン / `--target=java25`）**
+  - `record` / `enum`（代数的データ型）と `@derive(JsonCodec)` によるリフレクションレス JSON シリアライズを中核に、ノード座標マージ・フォールバック配置計算・階層ズーム／パンくず解決・ビュー要約・レイアウト正規化を **純粋関数（`effects()`）** として実装する。
+  - 副作用を伴う操作は `effects(FsRead, FsWrite, Clock)` として型レベルで明示し、コンパイル時に伝播検査を行う。
+  - Phase 2〜3 では `Untrusted<String>` / `Validated<T>`（外部入力検証）や `protocol`（AI Diff 承認→ADR生成の状態遷移）を段階導入する。
+- **`:server`（Java 25 / Javalin）**
+  - HTTP / WebSocket（JSON-RPC 2.0）エンドポイント、静的アセット（ビルド済み `web/dist`）配信、および `WatchService` による `docs/architecture/` ファイル監視→WebSocket Push 通知を担う。
+  - `localhost` セキュリティ（`Origin` チェック、セッショントークン検証）を全 API・WebSocket に適用する。
+- **`web/`（React 19 + TypeScript + Vite + React Flow + Monaco Editor）**
   - **React Flow カスタムノード群**:
-    - `C4BoxNode`: C4標準の境界線・種別・技術スタックを表示。
-    - `CloudResourceNode`: GCP/AWS/OCIのSVGアイコン、サービス名、インスタンス数（`x3`）を描画。
-    - `DeploymentGroupNode`: VPC・サブネット・K8sクラスタ等の入れ子グループ（Parent-Childノード）を表現し、ドラッグ移動時に子要素も追従させる。
-  - **Markdown ライブレンダラー（Unified / Remark / Rehype）**: Markdown内のカスタムコードブロックやディレクティブをReact Flowの読み取り専用ミニビューアコンポーネントに置換し、文書内で直接ズームイン・アウトやモード切替を可能にする。
+    - `C4Node`: C4 標準の種別・技術スタック・説明・ドリルダウン可能インジケータを表示（ダブルクリックで下位ビューへズームイン）。
+    - `CloudResourceNode` / `DeploymentGroupNode`（Phase 2）: GCP/AWS/OCI 公式SVGアイコン・インスタンス数バッジ・VPC/サブネットの入れ子グループを表現。
+  - **Markdown ライブレンダラー（Phase 2）**: Unified / Remark / Rehype により Markdown 内の `:::c4-view` ディレクティブをインタラクティブなミニビューアへ置換する。
 
 ---
 
 ## 5. データモデルとリポジトリ標準構成
+
+### 5.1. 管理対象リポジトリの標準構成
 
 Gitリポジトリ内には、ツール固有のロックインファイルを一切置かず、可読性の高い標準ファイルのみを配置する。
 
@@ -143,8 +164,8 @@ repository-root/
 ├── src/                        # アプリケーション・IaCソースコード
 └── docs/
     ├── architecture/
-    │   ├── workspace.dsl       # [正] C4論理モデル・デプロイメント定義・テーマ指定
-    │   ├── workspace.json      # [副] GUIで手動調整したノード座標・矢印Waypoint
+    │   ├── workspace.dsl       # [正] C4論理モデル・デプロイメント定義・テーマ指定（!identifiers hierarchical 推奨）
+    │   ├── workspace.json      # [副] 本家Structurizr互換JSON（GUIで手動調整したノード座標・矢印Waypointを保持）
     │   └── themes/             # 社内独自アイコン・カスタムテーマJSON（任意）
     ├── specs/
     │   ├── 01-overview.md      # システム概要（:::c4-view で図をライブ埋め込み）
@@ -154,18 +175,36 @@ repository-root/
         └── 0002-async-event-bus.md
 ```
 
+### 5.2. Chaldeas 自身のビルド構成（Gradle マルチモジュール + Vite）
+
+```text
+chaldeas/
+├── settings.gradle.kts         # :host-adapters, :core, :server
+├── host-adapters/              # Java 25 (structurizr-dsl/client/inspection + Confined FS)
+├── core/                       # NGJ v0.3 (dev.ngj plugin, target=java25)
+├── server/                     # Java 25 (Javalin HTTP/WS, WatchService, Static SPA)
+├── web/                        # React 19 + TS + Vite + @xyflow/react + Monaco
+└── docs/                       # Chaldeas 自身のドッグフーディング設計資産
+    ├── requirements.md
+    ├── architecture/workspace.dsl
+    ├── specs/phase1-design.md
+    └── adr/0001-single-jvm-ngj-architecture.md
+```
+
 ---
 
 ## 6. 開発フェーズとマイルストーン
 
-リスクを最小化し、早期にドッグフーディング（自プロジェクトの設計管理への適用）を開始するため、以下の3段階で構築を進める。
+リスクを最小化し、早期にドッグフーディング（本リポジトリ自身の設計管理への適用）を開始するため、以下の3段階で構築を進める。
 
 1. **Phase 1: コアエンジン＆双方向ビューアMVP（目標：2〜3週間）**
-   - Java 21（`structurizr-dsl`）によるDSLパース＆`workspace.json`座標マージAPIの実装。
-   - React Flow ＋ Monaco Editor の2ペイン画面構築。ズームイン（階層遷移）とドラッグ座標の永続化を実現する。
+   - Gradle マルチモジュール（`:host-adapters` / `:core` / `:server`）＋ NGJ `v0.3`（`--target=java25`）基盤の構築。
+   - 本家 `structurizr-dsl` / `structurizr-inspection` パース＆`workspace.json` 座標マージ・永続化 API（HTTP + WebSocket JSON-RPC 2.0 + ファイル監視 Push）の実装。
+   - React Flow ＋ Monaco Editor の2ペイン画面構築。300msデバウンスのライブプレビュー、ダブルクリックによる階層ズームイン／パンくずズームアウト、ドラッグ座標の `workspace.json` 永続化、自動整列リセットを実現する。
+   - `chaldeas` 自身の `docs/architecture/workspace.dsl` を用いたドッグフーディング開始。
 2. **Phase 2: ドキュメント統合＆クラウドアイコン表現（目標：2〜3週間）**
    - 左ペインのドキュメントツリー（Markdown / ADR閲覧）と、Markdown内へのライブC4ビュー埋め込み機能の実装。
-   - 公式テーマJSON（GCP/AWS等）の読み込み、C4モード／クラウドアイコンモードの切替、スナップ・整列ガイドの実装。
+   - 公式テーマJSON（GCP/AWS等、ローカルキャッシュ対応）の読み込み、Strict C4 モード／Rich Cloud モードの切替、スナップ・整列ガイド、Mermaid/D2 埋め込みの実装。
 3. **Phase 3: AIエージェント（ACP / MCP）協調＆AST逆反映（目標：3〜4週間）**
-   - Structurizr MCPサーバー（構文・Inspection検証ツール）の実装と `agy acp` 連携。
-   - キャンバス選択範囲のコンテキスト送信、Unified Diff承認UI、GUIからの要素追加時のDSL自動追記（AST逆反映）の実装。
+   - MCP Java SDK による Structurizr MCP サーバー（構文・Inspection検証ツール）と ACP Java SDK による `agy acp` / Claude Code / Gemini CLI 連携の実装。
+   - NGJ の `Untrusted<T>` / `protocol` を活用した選択コンテキスト送信、Unified Diff 承認 UI、ADR ドラフト自動起票、GUI からの要素追加時の DSL 自動追記（AST 逆反映）の実装。

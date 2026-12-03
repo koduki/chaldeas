@@ -1,0 +1,155 @@
+package chaldeas.core.model;
+
+@derive(JsonCodec)
+public record Point(x: Double, y: Double);
+
+@derive(JsonCodec)
+public record RawNode(
+    id: String,
+    canonicalName: String,
+    name: String,
+    kind: String,
+    description: String,
+    technology: String,
+    tags: List<String>,
+    parentId: Option<String>,
+    drilldownViewKey: Option<String>,
+    hasManualPos: Bool,
+    x: Double,
+    y: Double
+);
+
+@derive(JsonCodec)
+public record RawEdge(
+    id: String,
+    sourceId: String,
+    targetId: String,
+    description: String,
+    technology: String,
+    vertices: List<Point>
+);
+
+@derive(JsonCodec)
+public record RawView(
+    key: String,
+    viewType: String,
+    title: String,
+    description: String,
+    scopeElementId: Option<String>,
+    parentViewKey: Option<String>,
+    autoLayoutDirection: Option<String>,
+    nodes: List<RawNode>,
+    edges: List<RawEdge>
+);
+
+@derive(JsonCodec)
+public record InspectionViolation(
+    severity: String,
+    type: String,
+    message: String
+);
+
+@derive(JsonCodec)
+public record RawWorkspaceSnapshot(
+    workspaceName: String,
+    workspaceDescription: String,
+    views: List<RawView>,
+    violations: List<InspectionViolation>
+);
+
+@derive(JsonCodec)
+public record GraphNode(
+    id: String,
+    name: String,
+    kind: String,
+    description: String,
+    technology: String,
+    tags: List<String>,
+    parentId: Option<String>,
+    drilldownViewKey: Option<String>,
+    x: Double,
+    y: Double,
+    manualLayout: Bool
+);
+
+@derive(JsonCodec)
+public record GraphEdge(
+    id: String,
+    source: String,
+    target: String,
+    label: String,
+    technology: String,
+    vertices: List<Point>
+);
+
+@derive(JsonCodec)
+public record BreadcrumbItem(
+    viewKey: String,
+    label: String
+);
+
+@derive(JsonCodec)
+public record GraphView(
+    key: String,
+    viewType: String,
+    title: String,
+    description: String,
+    breadcrumbs: List<BreadcrumbItem>,
+    nodes: List<GraphNode>,
+    edges: List<GraphEdge>
+);
+
+@derive(JsonCodec)
+public record ViewSummary(
+    key: String,
+    viewType: String,
+    title: String,
+    parentViewKey: Option<String>,
+    nodeCount: Int,
+    edgeCount: Int
+);
+
+@derive(JsonCodec)
+public record WorkspaceState(
+    workspaceName: String,
+    workspaceDescription: String,
+    activeViewKey: String,
+    views: List<ViewSummary>,
+    activeGraph: Option<GraphView>,
+    violations: List<InspectionViolation>,
+    parseTimeMs: Long
+);
+
+@derive(JsonCodec)
+public record WorkspaceLoadResponse(
+    dsl: String,
+    state: WorkspaceState
+);
+
+@derive(JsonCodec)
+public record NodePositionUpdate(
+    id: String,
+    x: Double,
+    y: Double
+);
+
+@derive(JsonCodec)
+public record EdgeVerticesUpdate(
+    id: String,
+    vertices: List<Point>
+);
+
+@derive(JsonCodec)
+public record LayoutUpdateRequest(
+    viewKey: String,
+    nodes: List<NodePositionUpdate>,
+    edges: List<EdgeVerticesUpdate>
+);
+
+@derive(JsonCodec)
+public record LayoutSaveResult(
+    saved: Bool,
+    viewKey: String,
+    updatedNodeCount: Int,
+    workspaceJsonLength: Int
+);
