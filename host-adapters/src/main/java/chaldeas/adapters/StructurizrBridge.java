@@ -23,6 +23,7 @@ import com.structurizr.view.ComponentView;
 import com.structurizr.view.ContainerView;
 import com.structurizr.view.DeploymentView;
 import com.structurizr.view.DynamicView;
+import com.structurizr.view.ElementStyle;
 import com.structurizr.view.ElementView;
 import com.structurizr.view.ModelView;
 import com.structurizr.view.RelationshipView;
@@ -68,6 +69,7 @@ public final class StructurizrBridge {
         String dslFilePath
     ) throws Exception {
         Workspace workspace = parseDsl(dslContent, dslFilePath);
+        ThemeCacheResolver.resolveThemes(workspace, dslFilePath);
         Workspace existing = parseExistingJson(existingWorkspaceJson);
 
         Map<String, Set<String>> manualElementIdsByView = new HashMap<>();
@@ -359,6 +361,14 @@ public final class StructurizrBridge {
                 viewElementIds.add(ev.getId());
             }
 
+            Set<String> parentIdsWithChildren = new HashSet<>();
+            for (ElementView ev : mv.getElements()) {
+                Element el = ev.getElement();
+                if (el != null && el.getParent() != null && viewElementIds.contains(el.getParent().getId())) {
+                    parentIdsWithChildren.add(el.getParent().getId());
+                }
+            }
+
             List<ElementView> sortedElements = new ArrayList<>(mv.getElements());
             sortedElements.sort(Comparator.comparing(ElementView::getId));
 
@@ -371,11 +381,22 @@ public final class StructurizrBridge {
                 Map<String, Object> node = new LinkedHashMap<>();
                 node.put("id", nonNull(ev.getId()));
                 node.put("canonicalName", nonNull(el.getCanonicalName()));
+                node.put("modelElementId", resolveModelElementId(el));
                 node.put("name", resolveElementName(el));
                 node.put("kind", elementKind(el));
-                node.put("description", nonNull(el.getDescription()));
+                node.put("description", resolveElementDescription(el));
                 node.put("technology", resolveTechnology(el));
-                node.put("tags", parseTags(el.getTags()));
+                node.put("tags", resolveElementTags(el));
+                node.put("instances", el instanceof DeploymentNode dn ? nonNull(dn.getInstances()) : "");
+                node.put("isGroup", parentIdsWithChildren.contains(ev.getId()));
+
+                ElementStyle style = findStyleSafely(viewSet, el);
+                node.put("iconUrl", style != null ? nonNull(style.getIcon()) : "");
+                node.put("shape", style != null && style.getShape() != null ? style.getShape().name() : "");
+                node.put("background", style != null ? nonNull(style.getBackground()) : "");
+                node.put("color", style != null ? nonNull(style.getColor()) : "");
+                node.put("stroke", style != null ? nonNull(style.getStroke()) : "");
+                node.put("borderStyle", style != null && style.getBorder() != null ? style.getBorder().name() : "");
 
                 String parentId = null;
                 if (el.getParent() != null && viewElementIds.contains(el.getParent().getId())) {
@@ -589,6 +610,69 @@ public final class StructurizrBridge {
             return nonNull(ci.getContainer().getTechnology());
         }
         return "";
+    }
+
+    private static String resolveModelElementId(Element el) {
+        if (el instanceof ContainerInstance ci) {
+            return nonNull(ci.getContainerId());
+        }
+        if (el instanceof SoftwareSystemInstance si) {
+            return nonNull(si.getSoftwareSystemId());
+        }
+        return nonNull(el.getId());
+    }
+
+    private static String resolveElementDescription(Element el) {
+        if (el.getDescription() != null && !el.getDescription().isBlank()) {
+            return el.getDescription();
+        }
+        if (el instanceof ContainerInstance ci && ci.getContainer() != null) {
+            return nonNull(ci.getContainer().getDescription());
+        }
+        if (el instanceof SoftwareSystemInstance si && si.getSoftwareSystem() != null) {
+            return nonNull(si.getSoftwareSystem().getDescription());
+        }
+        return "";
+    }
+
+    private static List<String> resolveElementTags(Element el) {
+        List<String> tags = new ArrayList<>(parseTags(el.getTags()));
+        if (el instanceof ContainerInstance ci && ci.getContainer() != null) {
+            for (String t : parseTags(ci.getContainer().getTags())) {
+                if (!tags.contains(t)) {
+                    tags.add(t);
+                }
+            }
+        } else if (el instanceof SoftwareSystemInstance si && si.getSoftwareSystem() != null) {
+            for (String t : parseTags(si.getSoftwareSystem().getTags())) {
+                if (!tags.contains(t)) {
+                    tags.add(t);
+                }
+            }
+        }
+        return tags;
+    }
+
+    private static ElementStyle findStyleSafely(ViewSet viewSet, Element el) {
+        try {
+            ElementStyle style = viewSet.getConfiguration().getStyles().findElementStyle(el);
+            if ((style == null || style.getIcon() == null || style.getIcon().isBlank())) {
+                if (el instanceof ContainerInstance ci && ci.getContainer() != null) {
+                    ElementStyle containerStyle = viewSet.getConfiguration().getStyles().findElementStyle(ci.getContainer());
+                    if (containerStyle != null && containerStyle.getIcon() != null && !containerStyle.getIcon().isBlank()) {
+                        return containerStyle;
+                    }
+                } else if (el instanceof SoftwareSystemInstance si && si.getSoftwareSystem() != null) {
+                    ElementStyle sysStyle = viewSet.getConfiguration().getStyles().findElementStyle(si.getSoftwareSystem());
+                    if (sysStyle != null && sysStyle.getIcon() != null && !sysStyle.getIcon().isBlank()) {
+                        return sysStyle;
+                    }
+                }
+            }
+            return style;
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private static List<String> parseTags(String tagsCsv) {

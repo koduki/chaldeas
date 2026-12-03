@@ -76,10 +76,10 @@ public final class ChaldeasServer implements AutoCloseable {
             this.securityGuard = new LocalSecurityGuard(this.boundPort, devOrigin);
         }
 
-        Path archDir = repoRoot.resolve("docs/architecture");
+        Path docsDir = repoRoot.resolve("docs");
         this.fileWatcher = new WorkspaceFileWatcher(
-            archDir,
-            Set.of("workspace.dsl", "workspace.json"),
+            repoRoot,
+            docsDir,
             this::broadcastExternalChange
         );
         this.fileWatcher.start();
@@ -185,6 +185,23 @@ public final class ChaldeasServer implements AutoCloseable {
             }
             sendCoreJson(ctx, coreInvoker.resetLayout(viewKey));
         });
+
+        app.get("/api/docs", ctx -> sendCoreJson(ctx, coreInvoker.loadDocsCatalog()));
+
+        app.get("/api/docs/content", ctx -> {
+            String path = Optional.ofNullable(ctx.queryParam("path")).orElse("");
+            sendCoreJson(ctx, coreInvoker.loadDoc(path));
+        });
+
+        app.put("/api/docs/content", ctx -> {
+            JsonNode body = MAPPER.readTree(ctx.body());
+            String path = body.path("path").asText("");
+            String content = body.path("content").asText("");
+            if (fileWatcher != null) {
+                fileWatcher.markSelfWrite(path);
+            }
+            sendCoreJson(ctx, coreInvoker.saveDoc(path, content));
+        });
     }
 
     private void registerWebSocketRoute() {
@@ -244,6 +261,15 @@ public final class ChaldeasServer implements AutoCloseable {
                     }
                     yield coreInvoker.resetLayout(params.path("viewKey").asText(""));
                 }
+                case "docs/catalog" -> coreInvoker.loadDocsCatalog();
+                case "docs/load" -> coreInvoker.loadDoc(params.path("path").asText(""));
+                case "docs/save" -> {
+                    String path = params.path("path").asText("");
+                    if (fileWatcher != null) {
+                        fileWatcher.markSelfWrite(path);
+                    }
+                    yield coreInvoker.saveDoc(path, params.path("content").asText(""));
+                }
                 default -> new NgjCoreInvoker.CoreResult(false, "Method not found: " + method);
             };
 
@@ -279,7 +305,9 @@ public final class ChaldeasServer implements AutoCloseable {
         if (result.ok()) {
             ctx.status(HttpStatus.OK).result(result.value());
         } else {
-            ctx.status(HttpStatus.BAD_REQUEST).json(Map.of("error", result.value()));
+            String msg = result.value() != null ? result.value() : "";
+            boolean securityErr = msg.contains("confined") || msg.contains("escapes") || msg.contains("must be relative");
+            ctx.status(securityErr ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST).json(Map.of("error", msg));
         }
     }
 

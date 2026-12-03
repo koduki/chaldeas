@@ -7,11 +7,20 @@ public record Point(x: Double, y: Double);
 public record RawNode(
     id: String,
     canonicalName: String,
+    modelElementId: String,
     name: String,
     kind: String,
     description: String,
     technology: String,
     tags: List<String>,
+    instances: String,
+    isGroup: Bool,
+    iconUrl: String,
+    shape: String,
+    background: String,
+    color: String,
+    stroke: String,
+    borderStyle: String,
     parentId: Option<String>,
     drilldownViewKey: Option<String>,
     hasManualPos: Bool,
@@ -60,15 +69,27 @@ public record RawWorkspaceSnapshot(
 @derive(JsonCodec)
 public record GraphNode(
     id: String,
+    canonicalName: String,
+    modelElementId: String,
     name: String,
     kind: String,
     description: String,
     technology: String,
     tags: List<String>,
+    instances: String,
+    isGroup: Bool,
+    iconUrl: String,
+    shape: String,
+    background: String,
+    color: String,
+    stroke: String,
+    borderStyle: String,
     parentId: Option<String>,
     drilldownViewKey: Option<String>,
     x: Double,
     y: Double,
+    width: Double,
+    height: Double,
     manualLayout: Bool
 );
 
@@ -115,6 +136,7 @@ public record WorkspaceState(
     workspaceDescription: String,
     activeViewKey: String,
     views: List<ViewSummary>,
+    graphs: List<GraphView>,
     activeGraph: Option<GraphView>,
     violations: List<InspectionViolation>,
     parseTimeMs: Long
@@ -152,4 +174,76 @@ public record LayoutSaveResult(
     viewKey: String,
     updatedNodeCount: Int,
     workspaceJsonLength: Int
+);
+
+@derive(JsonCodec)
+public record RawDocFile(
+    path: String,
+    content: String,
+    lastModifiedMs: Long
+);
+
+@derive(JsonCodec)
+public record RawDocsSnapshot(
+    files: List<RawDocFile>
+);
+
+@derive(JsonCodec)
+public record EmbeddedViewRef(
+    viewKey: String,
+    theme: String
+);
+
+@derive(JsonCodec)
+public record AdrMetadata(
+    adrId: String,
+    status: String,
+    date: String,
+    supersedes: List<String>,
+    supersededBy: List<String>,
+    relatedViews: List<String>,
+    relatedElements: List<String>
+);
+
+@derive(JsonCodec)
+public record DocSummary(
+    path: String,
+    title: String,
+    category: String,
+    adr: Option<AdrMetadata>,
+    embeddedViews: List<String>,
+    lastModifiedMs: Long
+);
+
+@derive(JsonCodec)
+public record DocDocument(
+    path: String,
+    title: String,
+    category: String,
+    content: String,
+    adr: Option<AdrMetadata>,
+    embeddedViews: List<EmbeddedViewRef>,
+    lastModifiedMs: Long
+);
+
+@derive(JsonCodec)
+public record ViewDocLink(
+    viewKey: String,
+    docPaths: List<String>,
+    adrPaths: List<String>
+);
+
+@derive(JsonCodec)
+public record ElementAdrLink(
+    elementKey: String,
+    adrPaths: List<String>
+);
+
+@derive(JsonCodec)
+public record DocsCatalog(
+    specs: List<DocSummary>,
+    adrs: List<DocSummary>,
+    overviewDocs: List<DocSummary>,
+    viewLinks: List<ViewDocLink>,
+    elementLinks: List<ElementAdrLink>
 );

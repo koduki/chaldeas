@@ -16,3 +16,6 @@ web/dist/
 
 # Logs
 *.log
+
+# Chaldeas local offline theme cache
+.chaldeas-cache/

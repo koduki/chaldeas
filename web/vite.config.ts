@@ -3,6 +3,12 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig({
   plugins: [react()],
+  worker: {
+    format: 'es'
+  },
+  optimizeDeps: {
+    exclude: ['@terrastruct/d2']
+  },
   server: {
     port: 5173,
     proxy: {
@@ -20,7 +26,8 @@ export default defineConfig({
       output: {
         manualChunks: {
           reactflow: ['@xyflow/react'],
-          monaco: ['@monaco-editor/react']
+          monaco: ['@monaco-editor/react'],
+          mermaid: ['mermaid']
         }
       }
     }

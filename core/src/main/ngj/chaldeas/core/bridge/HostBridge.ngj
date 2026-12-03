@@ -37,3 +37,15 @@ public extern fn resetViewLayout(
     dslFilePath: String,
     viewKey: String
 ) -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.DocsBridge.listMarkdownDocsJson")
+public extern fn listMarkdownDocsJson(repoRoot: String)
+    -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.DocsBridge.readMarkdownDoc")
+public extern fn readMarkdownDoc(repoRoot: String, docRelPath: String)
+    -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.DocsBridge.writeMarkdownDoc")
+public extern fn writeMarkdownDoc(repoRoot: String, docRelPath: String, content: String)
+    -> Result<Unit, AdapterError> effects(FsWrite);

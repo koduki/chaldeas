@@ -2,7 +2,9 @@
 
 - **Status**: Accepted
 - **Date**: 2026-12-03
+- **Supersedes**: ADR-0003
 - **Related Views**: `SystemContext`, `Containers`, `CoreComponents`
+- **Related Elements**: `chaldeas.ngjCore`, `chaldeas.localServer`, `chaldeas.hostAdapters`
 
 ## Context
 

@@ -5,8 +5,12 @@ import chaldeas.core.model.WorkspaceState;
 import chaldeas.core.model.WorkspaceLoadResponse;
 import chaldeas.core.model.LayoutUpdateRequest;
 import chaldeas.core.model.LayoutSaveResult;
+import chaldeas.core.model.RawDocFile;
+import chaldeas.core.model.RawDocsSnapshot;
 import chaldeas.core.layout.buildWorkspaceState;
 import chaldeas.core.layout.normalizeLayoutRequest;
+import chaldeas.core.docs.parseDocDocument;
+import chaldeas.core.docs.buildDocsCatalog;
 import chaldeas.core.bridge.readOptionalFile;
 import chaldeas.core.bridge.readRequiredFile;
 import chaldeas.core.bridge.writeFile;
@@ -14,6 +18,9 @@ import chaldeas.core.bridge.nowMillis;
 import chaldeas.core.bridge.parseDslAndMergeLayout;
 import chaldeas.core.bridge.applyLayoutUpdate;
 import chaldeas.core.bridge.resetViewLayout;
+import chaldeas.core.bridge.listMarkdownDocsJson;
+import chaldeas.core.bridge.readMarkdownDoc;
+import chaldeas.core.bridge.writeMarkdownDoc;
 
 public fn formatAdapterError(prefix: String, err: AdapterError) -> String effects() {
     return prefix + ": " + err.message;
@@ -201,4 +208,39 @@ public fn resetLayout(
     } else {
         return persistResetLayout(repoRoot, dslRelPath, jsonRelPath, dslAbsPath, trimmedKey);
     }
+}
+
+public fn loadDocsCatalog(repoRoot: String) -> Result<String, String> effects(FsRead) {
+    val docsJsonRes = listMarkdownDocsJson(repoRoot);
+    return match (docsJsonRes) {
+        case Ok(json) => {
+            match (RawDocsSnapshot.fromJson(json)) {
+                case Ok(snapshot) => { Ok(buildDocsCatalog(snapshot).toJson()) },
+                case Err(msg) => { Err("Docs snapshot decode error: " + msg) }
+            }
+        },
+        case Err(err) => { Err(formatAdapterError("Failed to list docs", err)) }
+    };
+}
+
+public fn loadDoc(repoRoot: String, docRelPath: String) -> Result<String, String> effects(FsRead, Clock) {
+    val textRes = readMarkdownDoc(repoRoot, docRelPath);
+    return match (textRes) {
+        case Ok(content) => {
+            val doc = parseDocDocument(RawDocFile(docRelPath, content, nowMillis()));
+            Ok(doc.toJson())
+        },
+        case Err(err) => { Err(formatAdapterError("Failed to read doc", err)) }
+    };
+}
+
+public fn saveDoc(repoRoot: String, docRelPath: String, content: String) -> Result<String, String> effects(FsRead, FsWrite, Clock) {
+    val writeRes = writeMarkdownDoc(repoRoot, docRelPath, content);
+    return match (writeRes) {
+        case Ok(_) => {
+            val doc = parseDocDocument(RawDocFile(docRelPath, content, nowMillis()));
+            Ok(doc.toJson())
+        },
+        case Err(err) => { Err(formatAdapterError("Failed to save doc", err)) }
+    };
 }

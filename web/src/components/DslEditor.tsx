@@ -2,6 +2,7 @@ import Editor, { type OnMount } from '@monaco-editor/react';
 
 interface DslEditorProps {
   value: string;
+  language?: 'structurizr-dsl' | 'markdown';
   onChange: (next: string) => void;
   onSave: () => void;
 }
@@ -107,13 +108,18 @@ const registerStructurizrLanguage: OnMount = (editor, monaco) => {
 
 const onSaveRef: { current: () => void } = { current: () => {} };
 
-export function DslEditor({ value, onChange, onSave }: DslEditorProps) {
+export function DslEditor({
+  value,
+  language = 'structurizr-dsl',
+  onChange,
+  onSave
+}: DslEditorProps) {
   onSaveRef.current = onSave;
 
   return (
     <Editor
       height="100%"
-      language="structurizr-dsl"
+      language={language}
       theme="chaldeas-drafting"
       value={value}
       onChange={(next) => onChange(next ?? '')}
@@ -123,8 +129,8 @@ export function DslEditor({ value, onChange, onSave }: DslEditorProps) {
         fontFamily: "'JetBrains Mono', ui-monospace, monospace",
         fontSize: 13,
         lineHeight: 21,
-        tabSize: 4,
-        wordWrap: 'off',
+        tabSize: language === 'markdown' ? 2 : 4,
+        wordWrap: language === 'markdown' ? 'on' : 'off',
         scrollBeyondLastLine: false,
         smoothScrolling: true,
         padding: { top: 12, bottom: 16 },

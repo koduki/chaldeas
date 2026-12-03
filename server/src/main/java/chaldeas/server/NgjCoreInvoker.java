@@ -1,8 +1,11 @@
 package chaldeas.server;
 
+import chaldeas.core.service.loadDoc$Fn;
+import chaldeas.core.service.loadDocsCatalog$Fn;
 import chaldeas.core.service.loadWorkspace$Fn;
 import chaldeas.core.service.previewDsl$Fn;
 import chaldeas.core.service.resetLayout$Fn;
+import chaldeas.core.service.saveDoc$Fn;
 import chaldeas.core.service.saveDslAndPreview$Fn;
 import chaldeas.core.service.saveLayout$Fn;
 
@@ -63,6 +66,21 @@ public final class NgjCoreInvoker {
 
     public CoreResult resetLayout(String viewKey) {
         Object res = resetLayout$Fn.invoke(repoRoot, dslRelPath, jsonRelPath, dslAbsPath, viewKey);
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult loadDocsCatalog() {
+        Object res = loadDocsCatalog$Fn.invoke(repoRoot);
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult loadDoc(String docRelPath) {
+        Object res = loadDoc$Fn.invoke(repoRoot, docRelPath != null ? docRelPath : "");
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult saveDoc(String docRelPath, String content) {
+        Object res = saveDoc$Fn.invoke(repoRoot, docRelPath != null ? docRelPath : "", content != null ? content : "");
         return CoreResult.fromNgjResult(res);
     }
 

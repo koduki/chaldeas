@@ -1,0 +1,509 @@
+package chaldeas.core.docs;
+
+import chaldeas.core.model.RawDocFile;
+import chaldeas.core.model.RawDocsSnapshot;
+import chaldeas.core.model.EmbeddedViewRef;
+import chaldeas.core.model.AdrMetadata;
+import chaldeas.core.model.DocSummary;
+import chaldeas.core.model.DocDocument;
+import chaldeas.core.model.ViewDocLink;
+import chaldeas.core.model.ElementAdrLink;
+import chaldeas.core.model.DocsCatalog;
+
+public fn classifyDocCategory(path: String) -> String effects() {
+    if (path.startsWith("docs/adr/")) {
+        return "adr";
+    };
+    if (path.startsWith("docs/specs/")) {
+        return "spec";
+    };
+    return "overview";
+}
+
+public fn sliceAfter(text: String, startIdx: Int) -> String effects() {
+    val len: Int = text.length();
+    if (startIdx < 0 || startIdx >= len) {
+        return "";
+    };
+    return match (text.substring(startIdx, len)) {
+        case Some(s) => { s },
+        case None() => { "" }
+    };
+}
+
+public fn sliceRange(text: String, startIdx: Int, endIdx: Int) -> String effects() {
+    return match (text.substring(startIdx, endIdx)) {
+        case Some(s) => { s },
+        case None() => { "" }
+    };
+}
+
+public fn filenameFromPath(path: String) -> String effects() {
+    val parts = path.split("/");
+    val n: Int = parts.length();
+    if (n <= 0) {
+        return path;
+    };
+    return match (parts.get(n - 1)) {
+        case Some(last) => { last },
+        case None() => { path }
+    };
+}
+
+public fn stripMdExtension(name: String) -> String effects() {
+    if (name.endsWith(".md") && name.length() > 3) {
+        return sliceRange(name, 0, name.length() - 3);
+    };
+    return name;
+}
+
+public fn extractMarkdownTitle(path: String, content: String) -> String effects() {
+    val normalized = content.replace("\r\n", "\n");
+    val lines = normalized.split("\n");
+    val total: Int = lines.length();
+    var idx: Int = 0;
+    var inFrontmatter: Bool = false;
+    var inFence: Bool = false;
+
+    while (idx < total) {
+        val rawLine: String = match (lines.get(idx)) {
+            case Some(l) => { l.trim() },
+            case None() => { "" }
+        };
+        if (idx == 0 && rawLine == "---") {
+            inFrontmatter = true;
+        } else if (inFrontmatter) {
+            if (rawLine == "---") {
+                inFrontmatter = false;
+            };
+        } else if (rawLine.startsWith("```") || rawLine.startsWith("~~~")) {
+            inFence = !inFence;
+        } else if (!inFence && rawLine.startsWith("# ")) {
+            val heading = sliceAfter(rawLine, 2).trim();
+            if (!heading.isEmpty()) {
+                return heading;
+            };
+        };
+        idx = idx + 1;
+    };
+
+    return stripMdExtension(filenameFromPath(path));
+}
+
+public fn extractQuotedValue(attrs: String, pattern: String, quoteChar: String) -> String effects() {
+    return match (attrs.indexOf(pattern)) {
+        case Some(pos) => {
+            val rest = sliceAfter(attrs, pos + pattern.length());
+            match (rest.indexOf(quoteChar)) {
+                case Some(endPos) => { sliceRange(rest, 0, endPos).trim() },
+                case None() => { "" }
+            }
+        },
+        case None() => { "" }
+    };
+}
+
+public fn extractAttrValue(attrs: String, attrName: String) -> String effects() {
+    val doublePat = attrName + "=\"";
+    val v1 = extractQuotedValue(attrs, doublePat, "\"");
+    if (!v1.isEmpty()) {
+        return v1;
+    };
+    val singlePat = attrName + "='";
+    return extractQuotedValue(attrs, singlePat, "'");
+}
+
+public fn parseC4EmbedLine(trimmedLine: String) -> Option<EmbeddedViewRef> effects() {
+    val isDirective: Bool = trimmedLine.startsWith(":::c4-view{") || trimmedLine.startsWith("::c4-view{");
+    if (!isDirective) {
+        return None();
+    };
+    val openIdxOpt = trimmedLine.indexOf("{");
+    return match (openIdxOpt) {
+        case Some(openIdx) => {
+            val rest = sliceAfter(trimmedLine, openIdx + 1);
+            match (rest.indexOf("}")) {
+                case Some(closeIdx) => {
+                    val attrs = sliceRange(rest, 0, closeIdx);
+                    val key = extractAttrValue(attrs, "key");
+                    if (key.isEmpty()) {
+                        None()
+                    } else {
+                        val rawTheme = extractAttrValue(attrs, "theme").toLowerCase();
+                        val theme = if (rawTheme == "cloud") { "cloud" } else { "c4" };
+                        Some(EmbeddedViewRef(key, theme))
+                    }
+                },
+                case None() => { None() }
+            }
+        },
+        case None() => { None() }
+    };
+}
+
+public fn extractEmbeddedViews(content: String) -> List<EmbeddedViewRef> effects() {
+    val normalized = content.replace("\r\n", "\n");
+    val lines = normalized.split("\n");
+    val total: Int = lines.length();
+    var idx: Int = 0;
+    var inFence: Bool = false;
+    var found: List<EmbeddedViewRef> = Nil();
+
+    while (idx < total) {
+        val rawLine: String = match (lines.get(idx)) {
+            case Some(l) => { l.trim() },
+            case None() => { "" }
+        };
+        if (rawLine.startsWith("```") || rawLine.startsWith("~~~")) {
+            inFence = !inFence;
+        } else if (!inFence) {
+            found = match (parseC4EmbedLine(rawLine)) {
+                case Some(refItem) => { found.append(refItem) },
+                case None() => { found }
+            };
+        };
+        idx = idx + 1;
+    };
+    return found;
+}
+
+public fn extractEmbeddedViewKeys(refs: List<EmbeddedViewRef>) -> List<String> effects() {
+    var keys: List<String> = Nil();
+    var idx: Int = 0;
+    val total: Int = refs.length();
+    while (idx < total) {
+        keys = match (refs.get(idx)) {
+            case Some(r) => {
+                if (keys.contains(r.viewKey)) { keys } else { keys.append(r.viewKey) }
+            },
+            case None() => { keys }
+        };
+        idx = idx + 1;
+    };
+    return keys;
+}
+
+public fn cleanToken(raw: String) -> String effects() {
+    return raw.trim()
+        .replace("`", "")
+        .replace("[", "")
+        .replace("]", "")
+        .replace("\"", "")
+        .replace("'", "")
+        .trim();
+}
+
+public fn parseCsvList(raw: String) -> List<String> effects() {
+    val cleaned = raw.trim().replace("[", "").replace("]", "");
+    if (cleaned.isEmpty()) {
+        return Nil();
+    };
+    val parts = cleaned.split(",");
+    var out: List<String> = Nil();
+    var idx: Int = 0;
+    val total: Int = parts.length();
+    while (idx < total) {
+        val item: String = match (parts.get(idx)) {
+            case Some(p) => { cleanToken(p) },
+            case None() => { "" }
+        };
+        if (!item.isEmpty() && item != "None" && item != "-") {
+            out = if (out.contains(item)) { out } else { out.append(item) };
+        };
+        idx = idx + 1;
+    };
+    return out;
+}
+
+public fn normalizeAdrStatus(raw: String) -> String effects() {
+    val lower = cleanToken(raw).toLowerCase();
+    if (lower.startsWith("accepted")) {
+        return "Accepted";
+    };
+    if (lower.startsWith("superseded")) {
+        return "Superseded";
+    };
+    if (lower.startsWith("deprecated")) {
+        return "Deprecated";
+    };
+    return "Proposed";
+}
+
+public fn deriveAdrId(path: String) -> String effects() {
+    val stem = stripMdExtension(filenameFromPath(path));
+    val parts = stem.split("-");
+    return match (parts.head()) {
+        case Some(prefix) => {
+            match (String.parseInt(prefix)) {
+                case Some(_) => { "ADR-" + prefix },
+                case None() => { "ADR-" + stem }
+            }
+        },
+        case None() => { "ADR" }
+    };
+}
+
+public fn extractKeyValueValue(trimmedLine: String) -> Option<List<String>> effects() {
+    return match (trimmedLine.indexOf(":")) {
+        case Some(colonPos) => {
+            val rawKey = sliceRange(trimmedLine, 0, colonPos)
+                .replace("-", "")
+                .replace("*", "")
+                .trim()
+                .toLowerCase();
+            val rawVal = sliceAfter(trimmedLine, colonPos + 1).trim();
+            Some(listOf(rawKey, rawVal))
+        },
+        case None() => { None() }
+    };
+}
+
+public fn parseAdrMetadata(path: String, content: String) -> AdrMetadata effects() {
+    val normalized = content.replace("\r\n", "\n");
+    val lines = normalized.split("\n");
+    val total: Int = lines.length();
+
+    var adrId: String = deriveAdrId(path);
+    var status: String = "Proposed";
+    var date: String = "";
+    var supersedes: List<String> = Nil();
+    var supersededBy: List<String> = Nil();
+    var relatedViews: List<String> = Nil();
+    var relatedElements: List<String> = Nil();
+
+    var idx: Int = 0;
+    var scanLimit: Int = if (total < 40) { total } else { 40 };
+    while (idx < scanLimit) {
+        val line: String = match (lines.get(idx)) {
+            case Some(l) => { l.trim() },
+            case None() => { "" }
+        };
+        val isBullet: Bool = line.startsWith("- **") || line.startsWith("* **");
+        val isFrontmatterKv: Bool = !line.isEmpty() && !line.startsWith("#") && !line.startsWith("---") && idx < 20;
+        if (isBullet || isFrontmatterKv) {
+            match (extractKeyValueValue(line)) {
+                case Some(pair) => {
+                    val k: String = match (pair.get(0)) {
+                        case Some(s) => { s },
+                        case None() => { "" }
+                    };
+                    val v: String = match (pair.get(1)) {
+                        case Some(s) => { s },
+                        case None() => { "" }
+                    };
+                    if (k == "status" && !v.isEmpty()) {
+                        status = normalizeAdrStatus(v);
+                    } else if (k == "date" && !v.isEmpty()) {
+                        date = cleanToken(v);
+                    } else if ((k == "id" || k == "adrid" || k == "adr_id") && !v.isEmpty()) {
+                        adrId = cleanToken(v);
+                    } else if (k == "supersedes") {
+                        supersedes = supersedes.concat(parseCsvList(v));
+                    } else if (k == "superseded by" || k == "supersededby" || k == "superseded_by") {
+                        supersededBy = supersededBy.concat(parseCsvList(v));
+                    } else if (k == "related views" || k == "relatedviews" || k == "related_views") {
+                        relatedViews = relatedViews.concat(parseCsvList(v));
+                    } else if (k == "related elements" || k == "relatedelements" || k == "related_elements") {
+                        relatedElements = relatedElements.concat(parseCsvList(v));
+                    };
+                },
+                case None() => { }
+            };
+        };
+        idx = idx + 1;
+    };
+
+    return AdrMetadata(
+        adrId,
+        status,
+        date,
+        supersedes,
+        supersededBy,
+        relatedViews,
+        relatedElements
+    );
+}
+
+public fn parseDocDocument(raw: RawDocFile) -> DocDocument effects() {
+    val category = classifyDocCategory(raw.path);
+    val title = extractMarkdownTitle(raw.path, raw.content);
+    val embeds = extractEmbeddedViews(raw.content);
+    val adrOpt: Option<AdrMetadata> = if (category == "adr") {
+        Some(parseAdrMetadata(raw.path, raw.content))
+    } else {
+        None()
+    };
+    return DocDocument(
+        raw.path,
+        title,
+        category,
+        raw.content,
+        adrOpt,
+        embeds,
+        raw.lastModifiedMs
+    );
+}
+
+public fn addUniqueLink(
+    map: Map<String, List<String>>,
+    key: String,
+    path: String
+) -> Map<String, List<String>> effects() {
+    if (key.isEmpty()) {
+        return map;
+    };
+    val existing: List<String> = match (map.get(key)) {
+        case Some(xs) => { xs },
+        case None() => { Nil() }
+    };
+    val updated: List<String> = if (existing.contains(path)) { existing } else { existing.append(path) };
+    return map.put(key, updated);
+}
+
+public fn addAllLinksForKeys(
+    map: Map<String, List<String>>,
+    keys: List<String>,
+    path: String
+) -> Map<String, List<String>> effects() {
+    var acc: Map<String, List<String>> = map;
+    var idx: Int = 0;
+    val total: Int = keys.length();
+    while (idx < total) {
+        acc = match (keys.get(idx)) {
+            case Some(k) => { addUniqueLink(acc, k, path) },
+            case None() => { acc }
+        };
+        idx = idx + 1;
+    };
+    return acc;
+}
+
+public fn mergeLinkKeys(keys: List<String>, moreKeys: List<String>) -> List<String> effects() {
+    var acc: List<String> = keys;
+    var idx: Int = 0;
+    val total: Int = moreKeys.length();
+    while (idx < total) {
+        acc = match (moreKeys.get(idx)) {
+            case Some(k) => {
+                if (acc.contains(k)) { acc } else { acc.append(k) }
+            },
+            case None() => { acc }
+        };
+        idx = idx + 1;
+    };
+    return acc;
+}
+
+public fn enrichAdrSummary(
+    summary: DocSummary,
+    reverseMap: Map<String, List<String>>
+) -> DocSummary effects() {
+    return match (summary.adr) {
+        case Some(meta) => {
+            val extra: List<String> = match (reverseMap.get(meta.adrId)) {
+                case Some(xs) => { xs },
+                case None() => { Nil() }
+            };
+            val mergedBy = mergeLinkKeys(meta.supersededBy, extra);
+            val enrichedMeta = AdrMetadata(
+                meta.adrId,
+                meta.status,
+                meta.date,
+                meta.supersedes,
+                mergedBy,
+                meta.relatedViews,
+                meta.relatedElements
+            );
+            DocSummary(
+                summary.path,
+                summary.title,
+                summary.category,
+                Some(enrichedMeta),
+                summary.embeddedViews,
+                summary.lastModifiedMs
+            )
+        },
+        case None() => { summary }
+    };
+}
+
+public fn buildDocsCatalog(rawSnapshot: RawDocsSnapshot) -> DocsCatalog effects() {
+    var specs: List<DocSummary> = Nil();
+    var adrs: List<DocSummary> = Nil();
+    var overviewDocs: List<DocSummary> = Nil();
+    var viewDocMap: Map<String, List<String>> = Map.empty();
+    var viewAdrMap: Map<String, List<String>> = Map.empty();
+    var elemAdrMap: Map<String, List<String>> = Map.empty();
+    var reverseSupersededByMap: Map<String, List<String>> = Map.empty();
+    var allViewKeys: List<String> = Nil();
+
+    var idx: Int = 0;
+    val total: Int = rawSnapshot.files.length();
+    while (idx < total) {
+        match (rawSnapshot.files.get(idx)) {
+            case Some(raw) => {
+                val doc = parseDocDocument(raw);
+                val embedKeys = extractEmbeddedViewKeys(doc.embeddedViews);
+                val summary = DocSummary(
+                    doc.path,
+                    doc.title,
+                    doc.category,
+                    doc.adr,
+                    embedKeys,
+                    doc.lastModifiedMs
+                );
+
+                if (doc.category == "spec") {
+                    specs = specs.append(summary);
+                } else if (doc.category == "adr") {
+                    adrs = adrs.append(summary);
+                } else {
+                    overviewDocs = overviewDocs.append(summary);
+                };
+
+                allViewKeys = mergeLinkKeys(allViewKeys, embedKeys);
+                viewDocMap = addAllLinksForKeys(viewDocMap, embedKeys, doc.path);
+
+                match (doc.adr) {
+                    case Some(adrMeta) => {
+                        allViewKeys = mergeLinkKeys(allViewKeys, adrMeta.relatedViews);
+                        viewAdrMap = addAllLinksForKeys(viewAdrMap, adrMeta.relatedViews, doc.path);
+                        viewAdrMap = addAllLinksForKeys(viewAdrMap, embedKeys, doc.path);
+                        elemAdrMap = addAllLinksForKeys(elemAdrMap, adrMeta.relatedElements, doc.path);
+                        reverseSupersededByMap = addAllLinksForKeys(reverseSupersededByMap, adrMeta.supersedes, adrMeta.adrId);
+                    },
+                    case None() => { }
+                };
+            },
+            case None() => { }
+        };
+        idx = idx + 1;
+    };
+
+    val enrichedAdrs = for (s <- adrs) yield {
+        enrichAdrSummary(s, reverseSupersededByMap)
+    };
+
+    val viewLinks = for (vk <- allViewKeys) yield {
+        val docsForView: List<String> = match (viewDocMap.get(vk)) {
+            case Some(xs) => { xs },
+            case None() => { Nil() }
+        };
+        val adrsForView: List<String> = match (viewAdrMap.get(vk)) {
+            case Some(xs) => { xs },
+            case None() => { Nil() }
+        };
+        ViewDocLink(vk, docsForView, adrsForView)
+    };
+
+    val elemKeys = elemAdrMap.keys();
+    val elementLinks = for (ek <- elemKeys) yield {
+        val adrsForElem: List<String> = match (elemAdrMap.get(ek)) {
+            case Some(xs) => { xs },
+            case None() => { Nil() }
+        };
+        ElementAdrLink(ek, adrsForElem)
+    };
+
+    return DocsCatalog(specs, enrichedAdrs, overviewDocs, viewLinks, elementLinks);
+}

@@ -4,20 +4,23 @@ workspace "Chaldeas" "Human + AI Agent Git-Local-First Living Documentation Plat
 
     model {
         developer = person "Software Architect / Developer" "Edits Structurizr DSL, drags layouts visually, reviews diffs and ADRs."
-        aiAgent = person "AI Coding Agent" "Antigravity CLI, Claude Code, or Gemini CLI collaborating via MCP / ACP."
+        aiAgent = person "AI Coding Agent" "Antigravity CLI, Claude Code, or Gemini CLI collaborating via MCP / ACP." {
+            tags "AgentRunner"
+        }
 
         gitRepo = softwareSystem "Local Git Repository" "Stores workspace.dsl, workspace.json, Markdown specs, ADRs, and source code." {
-            tags "External"
+            tags "External,Storage"
         }
 
         chaldeas = softwareSystem "Chaldeas Platform" "Docs-as-Code Studio and Portal combining C4 diagrams, Markdown specs, ADRs, and AI agents." {
             webStudio = container "Web Studio & Portal" "2-pane / 3-pane interactive editor with React Flow canvas and Monaco DSL editor." "React 19, TypeScript, Vite, React Flow, Monaco" {
-                tags "WebBrowser"
+                tags "WebBrowser,ReactPWA"
             }
 
             localServer = container "Local JVM Server (:server)" "Serves SPA assets, HTTP/WebSocket JSON-RPC 2.0 API, file watcher, and localhost security guard." "Java 25, Javalin"
 
             ngjCore = container "NGJ Domain Core (:core)" "Pure layout merge, hierarchy/breadcrumb resolution, and effect-checked workspace orchestration." "NGJ v0.3 (--target=java25)" {
+                tags "NGJ"
                 modelDtos = component "Domain Model & JsonCodec" "Value records, enums, and reflectionless @derive(JsonCodec) DTOs." "NGJ record / enum"
                 layoutEngine = component "Pure Layout & Hierarchy Engine" "Preserves manual coordinates, computes fallback layout, resolves zoom breadcrumbs and filters." "NGJ pure effects()"
                 workspaceBridge = component "Adapter Boundary Bridge" "Declares @java_adapter extern fn bindings with FsRead, FsWrite, Clock effects." "NGJ @java_adapter"
@@ -41,6 +44,48 @@ workspace "Chaldeas" "Human + AI Agent Git-Local-First Living Documentation Plat
         developer -> chaldeas.webStudio "Uses Studio Canvas & Monaco Editor" "HTTPS / localhost"
         aiAgent -> gitRepo "Edits workspace.dsl, specs, and ADRs" "Git / Local FS"
         aiAgent -> chaldeas.localServer "Validates DSL & collaborates via MCP / ACP (Phase 3)" "MCP / ACP"
+
+        production = deploymentEnvironment "Production" {
+            gcpRegion = deploymentNode "GCP Region (asia-northeast1)" "Primary production / cloud devbox region" "Google Cloud" {
+                tags "CloudRegion"
+
+                vpc = deploymentNode "chaldeas-vpc" "Isolated virtual private network" "Google Cloud VPC" {
+                    tags "VPC"
+
+                    publicSubnet = deploymentNode "public-ingress-subnet" "Edge ingress tier" "Subnet 10.10.0.0/24" {
+                        tags "Subnet"
+                        lb = infrastructureNode "Cloud Load Balancing" "TLS termination & WebSocket upgrade router" "GCP HTTPS LB" {
+                            tags "LoadBalancer"
+                        }
+                    }
+
+                    appSubnet = deploymentNode "app-compute-subnet" "Stateless runtime & agent execution tier" "Subnet 10.10.1.0/24" {
+                        tags "Subnet"
+                        cloudRun = deploymentNode "Chaldeas Runtime Pod" "Single-JVM studio server instances" "GCP Cloud Run" {
+                            instances "3"
+                            tags "CloudRun"
+                            serverInst = containerInstance chaldeas.localServer
+                            coreInst = containerInstance chaldeas.ngjCore
+                        }
+                        gkeNode = deploymentNode "Agent Execution Pool" "Isolated ACP/MCP coding agent sandboxes" "GKE Autopilot" {
+                            instances "2"
+                            tags "GKE"
+                            adapterInst = containerInstance chaldeas.hostAdapters
+                        }
+                    }
+
+                    storageSubnet = deploymentNode "git-storage-subnet" "Persistent Git workspace tier" "Subnet 10.10.2.0/24" {
+                        tags "Subnet"
+                        repoDisk = infrastructureNode "Git Workspace Volume" "Local/mounted bare & working tree storage" "Persistent SSD" {
+                            tags "Storage"
+                        }
+                    }
+                }
+            }
+
+            gcpRegion.vpc.publicSubnet.lb -> gcpRegion.vpc.appSubnet.cloudRun.serverInst "Routes HTTP & WebSocket JSON-RPC" "HTTPS/WSS"
+            gcpRegion.vpc.appSubnet.gkeNode.adapterInst -> gcpRegion.vpc.storageSubnet.repoDisk "Reads/writes workspace.dsl, workspace.json, Markdown" "NVMe I/O"
+        }
     }
 
     views {
@@ -58,6 +103,20 @@ workspace "Chaldeas" "Human + AI Agent Git-Local-First Living Documentation Plat
             include *
             autoLayout lr
         }
+
+        deployment chaldeas "Production" "Production-Detail" "Production Cloud & Network Topology" {
+            include *
+            autoLayout tb
+        }
+
+        dynamic chaldeas "LiveSyncSequence" "300ms Debounced DSL-to-Canvas Sync Loop" {
+            chaldeas.webStudio -> chaldeas.localServer "1. Sends dsl/preview JSON-RPC"
+            chaldeas.localServer -> chaldeas.ngjCore "2. Invokes previewDsl$Fn"
+            chaldeas.ngjCore -> chaldeas.hostAdapters "3. Parses DSL & merges workspace.json"
+            autoLayout lr
+        }
+
+        theme themes/cloud-icons.json
 
         styles {
             element "Person" {

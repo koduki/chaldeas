@@ -1,4 +1,6 @@
 import type {
+  DocDocument,
+  DocsCatalog,
   ExternalChangeNotification,
   LayoutSaveResult,
   Point,
@@ -198,6 +200,31 @@ export class ChaldeasRpcClient {
       'layout/reset',
       payload,
       () => this.restJson<WorkspaceState>('/api/layout/reset', { method: 'POST', body: JSON.stringify(payload) })
+    );
+  }
+
+  loadDocsCatalog(): Promise<DocsCatalog> {
+    return this.callRpc<DocsCatalog>(
+      'docs/catalog',
+      {},
+      () => this.restJson<DocsCatalog>('/api/docs', { method: 'GET' })
+    );
+  }
+
+  loadDoc(path: string): Promise<DocDocument> {
+    return this.callRpc<DocDocument>(
+      'docs/load',
+      { path },
+      () => this.restJson<DocDocument>(`/api/docs/content?path=${encodeURIComponent(path)}`, { method: 'GET' })
+    );
+  }
+
+  saveDoc(path: string, content: string): Promise<DocDocument> {
+    const payload = { path, content };
+    return this.callRpc<DocDocument>(
+      'docs/save',
+      payload,
+      () => this.restJson<DocDocument>('/api/docs/content', { method: 'PUT', body: JSON.stringify(payload) })
     );
   }
 }

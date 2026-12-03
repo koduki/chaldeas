@@ -4,12 +4,14 @@ import type { GraphNode } from '../types';
 export type C4FlowNodeData = {
   graphNode: GraphNode;
   onZoomIn?: (viewKey: string) => void;
+  adrPaths?: string[];
+  onSelectAdrs?: (paths: string[]) => void;
 };
 
 export type C4FlowNode = Node<C4FlowNodeData, 'c4Node'>;
 
 export function C4Node({ data, selected }: NodeProps<C4FlowNode>) {
-  const { graphNode, onZoomIn } = data;
+  const { graphNode, onZoomIn, adrPaths, onSelectAdrs } = data;
   const kindClass = `kind-${graphNode.kind.toLowerCase()}`;
   const isExternal = graphNode.tags.some((t) => t.toLowerCase() === 'external');
 
@@ -26,19 +28,34 @@ export function C4Node({ data, selected }: NodeProps<C4FlowNode>) {
         <span className="c4-kind-label">
           {isExternal ? `${graphNode.kind} · External` : graphNode.kind}
         </span>
-        {graphNode.drilldownViewKey && (
-          <button
-            type="button"
-            className="c4-drilldown-pill"
-            title={`Zoom into ${graphNode.drilldownViewKey}`}
-            onClick={(ev) => {
-              ev.stopPropagation();
-              onZoomIn?.(graphNode.drilldownViewKey!);
-            }}
-          >
-            Zoom ↗
-          </button>
-        )}
+        <div className="c4-node-actions">
+          {adrPaths && adrPaths.length > 0 && (
+            <button
+              type="button"
+              className="node-adr-pill"
+              title={`Open linked ADR (${adrPaths[0]})`}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onSelectAdrs?.(adrPaths);
+              }}
+            >
+              ADR ({adrPaths.length})
+            </button>
+          )}
+          {graphNode.drilldownViewKey && (
+            <button
+              type="button"
+              className="c4-drilldown-pill"
+              title={`Zoom into ${graphNode.drilldownViewKey}`}
+              onClick={(ev) => {
+                ev.stopPropagation();
+                onZoomIn?.(graphNode.drilldownViewKey!);
+              }}
+            >
+              Zoom ↗
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="c4-node-title">{graphNode.name}</div>
