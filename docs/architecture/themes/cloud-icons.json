@@ -1,0 +1,96 @@
+{
+  "name": "Chaldeas Cloud & Runtime Theme",
+  "description": "Local Structurizr theme JSON providing inline SVG icons and cloud boundary styles.",
+  "elements": [
+    {
+      "tag": "CloudRun",
+      "background": "#eff6ff",
+      "color": "#1e3a8a",
+      "stroke": "#2563eb",
+      "border": "Solid",
+      "shape": "RoundedBox",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBhdGggZmlsbD0iIzQyODVGNCIgZD0iTTYgNmg5bDcgMTAtNyAxMEg2bDctMTB6Ii8+PHBhdGggZmlsbD0iIzE5NjdEMiIgZD0iTTE4IDZoOGwtNiAxMCA2IDEwaC04bC01LTEweiIvPjwvc3ZnPg=="
+    },
+    {
+      "tag": "GKE",
+      "background": "#f0f9ff",
+      "color": "#0c4a6e",
+      "stroke": "#0284c7",
+      "border": "Solid",
+      "shape": "Hexagon",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHBvbHlnb24gZmlsbD0iIzQyODVGNCIgcG9pbnRzPSIxNiwzIDI4LDEwIDI4LDIyIDE2LDI5IDQsMjIgNCwxMCIvPjxjaXJjbGUgY3g9IjE2IiBjeT0iMTYiIHI9IjUiIGZpbGw9IiNmZmYiLz48L3N2Zz4="
+    },
+    {
+      "tag": "LoadBalancer",
+      "background": "#f0fdfa",
+      "color": "#134e4a",
+      "stroke": "#0f766e",
+      "border": "Solid",
+      "shape": "RoundedBox",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iOCIgY3k9IjE2IiByPSIzIiBmaWxsPSIjMEY3NjZFIi8+PGNpcmNsZSBjeD0iMjQiIGN5PSI4IiByPSIzIiBmaWxsPSIjMEY3NjZFIi8+PGNpcmNsZSBjeD0iMjQiIGN5PSIyNCIgcj0iMyIgZmlsbD0iIzBGNzY2RSIvPjxwYXRoIHN0cm9rZT0iIzBGNzY2RSIgc3Ryb2tlLXdpZHRoPSIyLjUiIGZpbGw9Im5vbmUiIGQ9Ik0xMSAxNmg2bTAgMGw1LTdtLTUgN2w1IDciLz48L3N2Zz4="
+    },
+    {
+      "tag": "VPC",
+      "background": "#f8fafc",
+      "color": "#1e293b",
+      "stroke": "#1d4ed8",
+      "border": "Dashed",
+      "shape": "RoundedBox",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNCIgeT0iNiIgd2lkdGg9IjI0IiBoZWlnaHQ9IjIwIiByeD0iMyIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMUQ0RUQ4IiBzdHJva2Utd2lkdGg9IjIuNSIgc3Ryb2tlLWRhc2hhcnJheT0iNCAyIi8+PHBhdGggZmlsbD0iIzFENEVEOCIgZD0iTTEwIDEzaDEydjZIMTB6Ii8+PC9zdmc+"
+    },
+    {
+      "tag": "Subnet",
+      "background": "#f0f9ff",
+      "color": "#0c4a6e",
+      "stroke": "#0284c7",
+      "border": "Dashed",
+      "shape": "RoundedBox",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNSIgeT0iNyIgd2lkdGg9IjIyIiBoZWlnaHQ9IjE4IiByeD0iMi41IiBmaWxsPSIjRUZGNkZGIiBzdHJva2U9IiMwMjg0QzciIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWRhc2hhcnJheT0iMyAyIi8+PGNpcmNsZSBjeD0iMTEiIGN5PSIxNiIgcj0iMi4yIiBmaWxsPSIjMDI4NEM3Ii8+PGNpcmNsZSBjeD0iMjEiIGN5PSIxNiIgcj0iMi4yIiBmaWxsPSIjMDI4NEM3Ii8+PC9zdmc+"
+    },
+    {
+      "tag": "CloudRegion",
+      "background": "#f8fafc",
+      "color": "#0f172a",
+      "stroke": "#475569",
+      "border": "Dotted",
+      "shape": "RoundedBox",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTEiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzMzNDE1NSIgc3Ryb2tlLXdpZHRoPSIyIi8+PGVsbGlwc2UgY3g9IjE2IiBjeT0iMTYiIHJ4PSI1LjUiIHJ5PSIxMSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMzM0MTU1IiBzdHJva2Utd2lkdGg9IjEuOCIvPjxsaW5lIHgxPSI1IiB5MT0iMTYiIHgyPSIyNyIgeTI9IjE2IiBzdHJva2U9IiMzMzQxNTUiIHN0cm9rZS13aWR0aD0iMS44Ii8+PC9zdmc+"
+    },
+    {
+      "tag": "Storage",
+      "background": "#ecfeff",
+      "color": "#164e63",
+      "stroke": "#0e7490",
+      "border": "Solid",
+      "shape": "Cylinder",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGVsbGlwc2UgY3g9IjE2IiBjeT0iOCIgcng9IjEwIiByeT0iNCIgZmlsbD0iIzBFNzQ5MCIvPjxwYXRoIGZpbGw9IiMwODkxQjIiIGQ9Ik02IDh2MTVjMCAyLjIgNC41IDQgMTAgNHMxMC0xLjggMTAtNFY4YzAgMi4yLTQuNSA0LTEwIDRTNiAxMC4yIDYgOHoiLz48L3N2Zz4="
+    },
+    {
+      "tag": "NGJ",
+      "background": "#f1f5f9",
+      "color": "#0f172a",
+      "stroke": "#334155",
+      "border": "Solid",
+      "shape": "RoundedBox",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNCIgeT0iNCIgd2lkdGg9IjI0IiBoZWlnaHQ9IjI0IiByeD0iNSIgZmlsbD0iIzFFMjkzQiIvPjxwYXRoIHN0cm9rZT0iIzM4QkRGOCIgc3Ryb2tlLXdpZHRoPSIyLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgZmlsbD0ibm9uZSIgZD0iTTEwIDIxVjExbDYgMTBWMTFtNCAwdjdhMyAzIDAgMCAwIDMgMyIvPjwvc3ZnPg=="
+    },
+    {
+      "tag": "ReactPWA",
+      "background": "#e0f2fe",
+      "color": "#0c4a6e",
+      "stroke": "#0284c7",
+      "border": "Solid",
+      "shape": "WebBrowser",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMi42IiBmaWxsPSIjMDI4NEM3Ii8+PGVsbGlwc2UgY3g9IjE2IiBjeT0iMTYiIHJ4PSIxMiIgcnk9IjQuOCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDI4NEM3IiBzdHJva2Utd2lkdGg9IjEuOCIvPjxlbGxpcHNlIGN4PSIxNiIgY3k9IjE2IiByeD0iMTIiIHJ5PSI0LjgiIHRyYW5zZm9ybT0icm90YXRlKDYwIDE2IDE2KSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMDI4NEM3IiBzdHJva2Utd2lkdGg9IjEuOCIvPjxlbGxpcHNlIGN4PSIxNiIgY3k9IjE2IiByeD0iMTIiIHJ5PSI0LjgiIHRyYW5zZm9ybT0icm90YXRlKDEyMCAxNiAxNikiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzAyODRDNyIgc3Ryb2tlLXdpZHRoPSIxLjgiLz48L3N2Zz4="
+    },
+    {
+      "tag": "AgentRunner",
+      "background": "#f0fdfa",
+      "color": "#115e59",
+      "stroke": "#0d9488",
+      "border": "Solid",
+      "shape": "Robot",
+      "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3QgeD0iNiIgeT0iOCIgd2lkdGg9IjIwIiBoZWlnaHQ9IjE2IiByeD0iNCIgZmlsbD0iIzBGNzY2RSIvPjxjaXJjbGUgY3g9IjEyIiBjeT0iMTYiIHI9IjIiIGZpbGw9IiNmZmYiLz48Y2lyY2xlIGN4PSIyMCIgY3k9IjE2IiByPSIyIiBmaWxsPSIjZmZmIi8+PHBhdGggc3Ryb2tlPSIjMEY3NjZFIiBzdHJva2Utd2lkdGg9IjIuNSIgZD0iTTE2IDR2NCIvPjwvc3ZnPg=="
+    }
+  ]
+}

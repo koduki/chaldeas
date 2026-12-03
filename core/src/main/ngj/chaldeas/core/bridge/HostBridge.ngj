@@ -1,0 +1,51 @@
+package chaldeas.core.bridge;
+
+@java_adapter("chaldeas.adapters.ConfinedFileBridge.readOptionalFile")
+public extern fn readOptionalFile(repoRoot: String, targetPath: String)
+    -> Result<Option<String>, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.ConfinedFileBridge.readRequiredFile")
+public extern fn readRequiredFile(repoRoot: String, targetPath: String)
+    -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.ConfinedFileBridge.writeFile")
+public extern fn writeFile(repoRoot: String, targetPath: String, content: String)
+    -> Result<Unit, AdapterError> effects(FsWrite);
+
+@java_adapter("chaldeas.adapters.ConfinedFileBridge.nowMillis")
+public extern fn nowMillis() -> Long effects(Clock);
+
+@java_adapter("chaldeas.adapters.StructurizrBridge.parseDslAndMergeLayout")
+public extern fn parseDslAndMergeLayout(
+    dslContent: String,
+    existingWorkspaceJson: Option<String>,
+    dslFilePath: String
+) -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.StructurizrBridge.applyLayoutUpdate")
+public extern fn applyLayoutUpdate(
+    dslContent: String,
+    existingWorkspaceJson: Option<String>,
+    dslFilePath: String,
+    layoutUpdateJson: String
+) -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.StructurizrBridge.resetViewLayout")
+public extern fn resetViewLayout(
+    dslContent: String,
+    existingWorkspaceJson: Option<String>,
+    dslFilePath: String,
+    viewKey: String
+) -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.DocsBridge.listMarkdownDocsJson")
+public extern fn listMarkdownDocsJson(repoRoot: String)
+    -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.DocsBridge.readMarkdownDoc")
+public extern fn readMarkdownDoc(repoRoot: String, docRelPath: String)
+    -> Result<String, AdapterError> effects(FsRead);
+
+@java_adapter("chaldeas.adapters.DocsBridge.writeMarkdownDoc")
+public extern fn writeMarkdownDoc(repoRoot: String, docRelPath: String, content: String)
+    -> Result<Unit, AdapterError> effects(FsWrite);

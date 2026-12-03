@@ -1,0 +1,246 @@
+package chaldeas.core.service;
+
+import chaldeas.core.model.RawWorkspaceSnapshot;
+import chaldeas.core.model.WorkspaceState;
+import chaldeas.core.model.WorkspaceLoadResponse;
+import chaldeas.core.model.LayoutUpdateRequest;
+import chaldeas.core.model.LayoutSaveResult;
+import chaldeas.core.model.RawDocFile;
+import chaldeas.core.model.RawDocsSnapshot;
+import chaldeas.core.layout.buildWorkspaceState;
+import chaldeas.core.layout.normalizeLayoutRequest;
+import chaldeas.core.docs.parseDocDocument;
+import chaldeas.core.docs.buildDocsCatalog;
+import chaldeas.core.bridge.readOptionalFile;
+import chaldeas.core.bridge.readRequiredFile;
+import chaldeas.core.bridge.writeFile;
+import chaldeas.core.bridge.nowMillis;
+import chaldeas.core.bridge.parseDslAndMergeLayout;
+import chaldeas.core.bridge.applyLayoutUpdate;
+import chaldeas.core.bridge.resetViewLayout;
+import chaldeas.core.bridge.listMarkdownDocsJson;
+import chaldeas.core.bridge.readMarkdownDoc;
+import chaldeas.core.bridge.writeMarkdownDoc;
+
+public fn formatAdapterError(prefix: String, err: AdapterError) -> String effects() {
+    return prefix + ": " + err.message;
+}
+
+public fn computeStateFromDsl(
+    dslContent: String,
+    existingJson: Option<String>,
+    dslAbsPath: String,
+    requestedViewKey: Option<String>
+) -> Result<WorkspaceState, String> effects(FsRead, Clock) {
+    val startMs: Long = nowMillis();
+    val snapshotJsonRes = parseDslAndMergeLayout(dslContent, existingJson, dslAbsPath);
+    val snapshotJson: String = match (snapshotJsonRes) {
+        case Ok(json) => { json },
+        case Err(err) => { return Err(formatAdapterError("DSL parse error", err)); }
+    };
+    val snapshotRes = RawWorkspaceSnapshot.fromJson(snapshotJson);
+    val snapshot: RawWorkspaceSnapshot = match (snapshotRes) {
+        case Ok(s) => { s },
+        case Err(msg) => { return Err("Snapshot decode error: " + msg); }
+    };
+    val elapsedMs: Long = nowMillis() - startMs;
+    val state = buildWorkspaceState(snapshot, requestedViewKey, elapsedMs);
+    return Ok(state);
+}
+
+public fn loadWorkspace(
+    repoRoot: String,
+    dslRelPath: String,
+    jsonRelPath: String,
+    dslAbsPath: String,
+    requestedViewKey: Option<String>
+) -> Result<String, String> effects(FsRead, Clock) {
+    val dslRes = readRequiredFile(repoRoot, dslRelPath);
+    val dslContent: String = match (dslRes) {
+        case Ok(text) => { text },
+        case Err(err) => { return Err(formatAdapterError("Failed to read workspace.dsl", err)); }
+    };
+    val jsonOptRes = readOptionalFile(repoRoot, jsonRelPath);
+    val existingJson: Option<String> = match (jsonOptRes) {
+        case Ok(opt) => { opt },
+        case Err(err) => { return Err(formatAdapterError("Failed to read workspace.json", err)); }
+    };
+    val state = computeStateFromDsl(dslContent, existingJson, dslAbsPath, requestedViewKey)?;
+    val response = WorkspaceLoadResponse(dslContent, state);
+    return Ok(response.toJson());
+}
+
+public fn previewDsl(
+    repoRoot: String,
+    jsonRelPath: String,
+    dslAbsPath: String,
+    dslContent: String,
+    requestedViewKey: Option<String>
+) -> Result<String, String> effects(FsRead, Clock) {
+    val jsonOptRes = readOptionalFile(repoRoot, jsonRelPath);
+    val existingJson: Option<String> = match (jsonOptRes) {
+        case Ok(opt) => { opt },
+        case Err(err) => { return Err(formatAdapterError("Failed to read workspace.json", err)); }
+    };
+    val state = computeStateFromDsl(dslContent, existingJson, dslAbsPath, requestedViewKey)?;
+    return Ok(state.toJson());
+}
+
+public fn saveDslAndPreview(
+    repoRoot: String,
+    dslRelPath: String,
+    jsonRelPath: String,
+    dslAbsPath: String,
+    dslContent: String,
+    requestedViewKey: Option<String>
+) -> Result<String, String> effects(FsRead, FsWrite, Clock) {
+    val jsonOptRes = readOptionalFile(repoRoot, jsonRelPath);
+    val existingJson: Option<String> = match (jsonOptRes) {
+        case Ok(opt) => { opt },
+        case Err(err) => { return Err(formatAdapterError("Failed to read workspace.json", err)); }
+    };
+    val state = computeStateFromDsl(dslContent, existingJson, dslAbsPath, requestedViewKey)?;
+    val writeRes = writeFile(repoRoot, dslRelPath, dslContent);
+    return match (writeRes) {
+        case Ok(_) => { Ok(state.toJson()) },
+        case Err(err) => { Err(formatAdapterError("Failed to write workspace.dsl", err)) }
+    };
+}
+
+public fn persistNormalizedLayout(
+    repoRoot: String,
+    dslRelPath: String,
+    jsonRelPath: String,
+    dslAbsPath: String,
+    req: LayoutUpdateRequest
+) -> Result<String, String> effects(FsRead, FsWrite) {
+    val dslRes = readRequiredFile(repoRoot, dslRelPath);
+    val dslContent: String = match (dslRes) {
+        case Ok(text) => { text },
+        case Err(err) => { return Err(formatAdapterError("Failed to read workspace.dsl", err)); }
+    };
+    val jsonOptRes = readOptionalFile(repoRoot, jsonRelPath);
+    val existingJson: Option<String> = match (jsonOptRes) {
+        case Ok(opt) => { opt },
+        case Err(err) => { return Err(formatAdapterError("Failed to read workspace.json", err)); }
+    };
+    val updatedJsonRes = applyLayoutUpdate(dslContent, existingJson, dslAbsPath, req.toJson());
+    val updatedWorkspaceJson: String = match (updatedJsonRes) {
+        case Ok(j) => { j },
+        case Err(err) => { return Err(formatAdapterError("Failed to apply layout update", err)); }
+    };
+    val writeRes = writeFile(repoRoot, jsonRelPath, updatedWorkspaceJson);
+    return match (writeRes) {
+        case Ok(_) => {
+            val res = LayoutSaveResult(true, req.viewKey, req.nodes.length(), updatedWorkspaceJson.length());
+            Ok(res.toJson())
+        },
+        case Err(err) => { Err(formatAdapterError("Failed to write workspace.json", err)) }
+    };
+}
+
+public fn saveLayout(
+    repoRoot: String,
+    dslRelPath: String,
+    jsonRelPath: String,
+    dslAbsPath: String,
+    layoutUpdateJson: String
+) -> Result<String, String> effects(FsRead, FsWrite) {
+    val reqRes = LayoutUpdateRequest.fromJson(layoutUpdateJson);
+    return match (reqRes) {
+        case Ok(rawReq) => {
+            val req = normalizeLayoutRequest(rawReq);
+            if (req.viewKey.isEmpty()) {
+                Err("viewKey must not be empty")
+            } else {
+                persistNormalizedLayout(repoRoot, dslRelPath, jsonRelPath, dslAbsPath, req)
+            }
+        },
+        case Err(msg) => { Err("Invalid layout update JSON: " + msg) }
+    };
+}
+
+public fn persistResetLayout(
+    repoRoot: String,
+    dslRelPath: String,
+    jsonRelPath: String,
+    dslAbsPath: String,
+    trimmedKey: String
+) -> Result<String, String> effects(FsRead, FsWrite, Clock) {
+    val dslRes = readRequiredFile(repoRoot, dslRelPath);
+    val dslContent: String = match (dslRes) {
+        case Ok(text) => { text },
+        case Err(err) => { return Err(formatAdapterError("Failed to read workspace.dsl", err)); }
+    };
+    val jsonOptRes = readOptionalFile(repoRoot, jsonRelPath);
+    val existingJson: Option<String> = match (jsonOptRes) {
+        case Ok(opt) => { opt },
+        case Err(err) => { return Err(formatAdapterError("Failed to read workspace.json", err)); }
+    };
+    val resetJsonRes = resetViewLayout(dslContent, existingJson, dslAbsPath, trimmedKey);
+    val updatedWorkspaceJson: String = match (resetJsonRes) {
+        case Ok(j) => { j },
+        case Err(err) => { return Err(formatAdapterError("Failed to reset layout", err)); }
+    };
+    val writeRes = writeFile(repoRoot, jsonRelPath, updatedWorkspaceJson);
+    return match (writeRes) {
+        case Ok(_) => {
+            val stateRes = computeStateFromDsl(dslContent, Some(updatedWorkspaceJson), dslAbsPath, Some(trimmedKey));
+            match (stateRes) {
+                case Ok(st) => { Ok(st.toJson()) },
+                case Err(e) => { Err(e) }
+            }
+        },
+        case Err(err) => { Err(formatAdapterError("Failed to write workspace.json", err)) }
+    };
+}
+
+public fn resetLayout(
+    repoRoot: String,
+    dslRelPath: String,
+    jsonRelPath: String,
+    dslAbsPath: String,
+    viewKey: String
+) -> Result<String, String> effects(FsRead, FsWrite, Clock) {
+    val trimmedKey = viewKey.trim();
+    if (trimmedKey.isEmpty()) {
+        return Err("viewKey must not be empty");
+    } else {
+        return persistResetLayout(repoRoot, dslRelPath, jsonRelPath, dslAbsPath, trimmedKey);
+    }
+}
+
+public fn loadDocsCatalog(repoRoot: String) -> Result<String, String> effects(FsRead) {
+    val docsJsonRes = listMarkdownDocsJson(repoRoot);
+    return match (docsJsonRes) {
+        case Ok(json) => {
+            match (RawDocsSnapshot.fromJson(json)) {
+                case Ok(snapshot) => { Ok(buildDocsCatalog(snapshot).toJson()) },
+                case Err(msg) => { Err("Docs snapshot decode error: " + msg) }
+            }
+        },
+        case Err(err) => { Err(formatAdapterError("Failed to list docs", err)) }
+    };
+}
+
+public fn loadDoc(repoRoot: String, docRelPath: String) -> Result<String, String> effects(FsRead, Clock) {
+    val textRes = readMarkdownDoc(repoRoot, docRelPath);
+    return match (textRes) {
+        case Ok(content) => {
+            val doc = parseDocDocument(RawDocFile(docRelPath, content, nowMillis()));
+            Ok(doc.toJson())
+        },
+        case Err(err) => { Err(formatAdapterError("Failed to read doc", err)) }
+    };
+}
+
+public fn saveDoc(repoRoot: String, docRelPath: String, content: String) -> Result<String, String> effects(FsRead, FsWrite, Clock) {
+    val writeRes = writeMarkdownDoc(repoRoot, docRelPath, content);
+    return match (writeRes) {
+        case Ok(_) => {
+            val doc = parseDocDocument(RawDocFile(docRelPath, content, nowMillis()));
+            Ok(doc.toJson())
+        },
+        case Err(err) => { Err(formatAdapterError("Failed to save doc", err)) }
+    };
+}

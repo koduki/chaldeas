@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Node / Vite
+node_modules/
+**/node_modules/
+web/dist/
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Logs
+*.log
+
+# Chaldeas local offline theme cache
+.chaldeas-cache/
