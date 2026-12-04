@@ -1,0 +1,189 @@
+{
+  "schema": 3,
+  "project": {
+    "name": "Chaldeas",
+    "repository": "koduki/chaldeas",
+    "defaultBranch": "main",
+    "mainCiWorkflow": "CI",
+    "normativeSpecs": [
+      "README.md",
+      "docs/requirements.md",
+      "docs/specs/01-overview.md",
+      "docs/specs/phase1-design.md",
+      "docs/specs/phase2-design.md"
+    ],
+    "truthfulnessNote": "Host Node/guard checks do NOT prove JDK 25 + NGJ v0.3 Gradle checks (./gradlew check) or web Vite/tsc builds (pnpm --dir web run build). Always record unexecuted JVM/NGJ/Vite checks as NOT RUN."
+  },
+  "execution": {
+    "primaryEnvironment": "remote-agent",
+    "subagentWorkspaceMode": "inherit",
+    "concurrency": {
+      "express": 1,
+      "standard": 2,
+      "multiLayerMax": 3
+    },
+    "agents": {
+      "recon": "ship-recon",
+      "architect": "ship-architect",
+      "oracleAuthor": "oracle-test-author",
+      "implementer": "ship-implementer",
+      "verifier": "ship-verifier",
+      "reviewer": "ship-reviewer"
+    },
+    "models": {
+      "orchestrator": "inherit",
+      "recon": "flash",
+      "architect": "pro",
+      "oracleAuthor": "pro",
+      "implementer": "inherit",
+      "verifier": "flash",
+      "reviewer": "pro"
+    },
+    "implementerTiers": {
+      "standard": "flash",
+      "complex": "inherit"
+    },
+    "maxRetries": {
+      "impl": 2,
+      "codex": 2,
+      "ci": 2
+    }
+  },
+  "layers": {
+    "wave1Description": "Strictly disjoint modules: :core (NGJ v0.3 core/src/main/ngj/), :host-adapters (Structurizr / ConfinedFileBridge / DocsBridge), or web/ (React 19 + TypeScript + Vite).",
+    "wave2Description": "Sequential integration wiring: :server (Javalin HTTP/WS JSON-RPC, LocalSecurityGuard, NgjCoreInvoker, WorkspaceFileWatcher)."
+  },
+  "grilling": {
+    "mode": "one-by-one",
+    "autoSkipWhenClear": true,
+    "minQuestionsWhenAmbiguous": 1,
+    "maxQuestions": 20
+  },
+  "humanGates": [
+    "S2_CONTRACT_LOCK"
+  ],
+  "oracleTesting": {
+    "enabled": true,
+    "requireSeparateAgentProcess": true,
+    "authorBeforeImplementation": true,
+    "forbidReadingImplementationDiff": true,
+    "minimumLevel": "e2e-and-contract",
+    "requirePreImplRedCheck": true,
+    "lockOracleDuringImplementation": true,
+    "discovery": {
+      "nodeDir": "tests/oracle",
+      "pythonDir": "tests/oracle",
+      "jvmDirs": [
+        {
+          "key": "serverJava",
+          "dir": "server/src/test/java/chaldeas/oracle",
+          "suffix": "OracleTest.java",
+          "note": "Server Java oracle tests execute via `./gradlew :server:test --tests 'chaldeas.oracle.*'` when JDK 25 + NGJ are available."
+        },
+        {
+          "key": "coreJava",
+          "dir": "core/src/test/java/chaldeas/oracle",
+          "suffix": "OracleTest.java",
+          "note": "Core Java oracle tests execute via `./gradlew :core:test --tests 'chaldeas.oracle.*'` when JDK 25 + NGJ are available."
+        }
+      ]
+    },
+    "locations": {
+      "node": "tests/oracle/<slug>.oracle.test.cjs",
+      "python": "tests/oracle/test_<slug>_oracle.py",
+      "serverJava": "server/src/test/java/chaldeas/oracle/<Name>OracleTest.java",
+      "coreJava": "core/src/test/java/chaldeas/oracle/<Name>OracleTest.java"
+    }
+  },
+  "codexReview": {
+    "primarySurface": "github-app",
+    "optionalLocalCli": true,
+    "autoMentionComment": "@codex review",
+    "autoMentionIfSilentSeconds": 90,
+    "timeoutSeconds": 600,
+    "runningGraceSeconds": 300,
+    "maxTotalTimeoutSeconds": 900,
+    "onTimeoutOrQuota": "escalate",
+    "requireCrossPassSweep": true,
+    "requireLocalReviewerBeforePush": true,
+    "twoStrikesCircuitBreaker": true,
+    "findingCategories": [
+      "path-confinement",
+      "security-guard",
+      "ngj-effect-boundary",
+      "layout-dsl-separation",
+      "websocket-lifecycle",
+      "xss-sanitization",
+      "contract-gate"
+    ]
+  },
+  "scopeLimits": {
+    "recommendedMaxProductionLines": 3000,
+    "recommendedMaxAnalysisPasses": 2,
+    "enforceSplitProposalInS2": true
+  },
+  "ciSelfHeal": {
+    "track": "subscription-only",
+    "allowExternalApiBilling": false,
+    "maxAttempts": 2,
+    "microFixMaxLines": 50
+  },
+  "delivery": {
+    "defaultTarget": "merge-only",
+    "mergeStrategy": "squash",
+    "deleteBranch": true,
+    "releaseTagRequiresContractApproval": true
+  },
+  "boundaries": {
+    "neverUnlockablePatterns": [
+      "(^|/)\\.env(\\.|$)",
+      "\\.(keystore|jks|p12)$"
+    ],
+    "protectedPatterns": [
+      "(^|/)\\.github/workflows/",
+      "(^|/)\\.githooks/",
+      "(^|/)scripts/guards/",
+      "(^|/)\\.agents/hooks\\.json$",
+      "(^|/)\\.agents/ship\\.config\\.json$",
+      "(^|/)\\.agents/karakuri\\.lock\\.json$",
+      "(^|/)\\.agents/agents/",
+      "(^|/)\\.agents/skills/ship/",
+      "(^|/)gradle/wrapper/gradle-wrapper\\.properties$",
+      "(^|/)(LICENSE|THIRD_PARTY_NOTICES\\.md)$",
+      "(^|/)LICENSES/"
+    ],
+    "contractPatterns": [
+      "(^|/)docs/requirements\\.md$",
+      "(^|/)docs/adr/",
+      "(^|/)docs/specs/[^/]+/spec\\.md$"
+    ],
+    "oraclePatterns": [
+      "(^|/)tests/oracle/",
+      "(^|/)server/src/test/java/chaldeas/oracle/",
+      "(^|/)core/src/test/java/chaldeas/oracle/",
+      "\\.oracle\\.test\\.cjs$",
+      "OracleTest\\.java$",
+      "_oracle\\.py$"
+    ]
+  },
+  "commandGuards": [],
+  "guards": {
+    "secretScanExcluded": [],
+    "extraReadOnlySubagents": []
+  },
+  "verification": {
+    "guards": "node scripts/guards/run-all-guards.mjs",
+    "oracle": "node scripts/guards/run-oracle-tests.mjs",
+    "syntax": [
+      "bash -n .githooks/pre-commit scripts/*.sh",
+      "node --check scripts/guards/run-all-guards.mjs scripts/guards/run-oracle-tests.mjs scripts/guards/ci-log-compressor.mjs scripts/guards/repo-guards.mjs .agents/skills/ship/scripts/state.mjs"
+    ],
+    "tests": [
+      "node --test tests/chaldeas-guards.test.cjs"
+    ],
+    "optional": [
+      "./gradlew check",
+      "pnpm --dir web run build"
+    ]
+  }
+}

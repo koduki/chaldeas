@@ -1,0 +1,7 @@
+# Protected /ship harness, CI, and architectural contract boundaries require human approval
+/.github/workflows/ @koduki
+/.githooks/ @koduki
+/.agents/ @koduki
+/scripts/guards/ @koduki
+/gradle/wrapper/gradle-wrapper.properties @koduki
+/docs/adr/ @koduki
