@@ -41,11 +41,21 @@ export function runRepoGuards({
       });
     }
 
-    // 2) Keep :core NGJ modules isolated from direct java.io/nio.file/net/javalin (except HostBridge.ngj)
+    // 2) Keep :core YAME modules isolated from direct java.io/nio.file/net/javalin (except HostBridge.yame)
+    if (rel.startsWith("core/src/main/ngj/") && rel.endsWith(".ngj")) {
+      addViolation(
+        "chaldeas-yame-core-isolation",
+        rel,
+        1,
+        `Legacy .ngj file '${rel}' must be migrated to core/src/main/yame/*.yame`,
+        "Move YAME core sources under core/src/main/yame/ with the .yame extension (dev.yame Gradle plugin).",
+      );
+    }
+
     if (
-      rel.startsWith("core/src/main/ngj/") &&
-      rel.endsWith(".ngj") &&
-      rel !== "core/src/main/ngj/chaldeas/core/bridge/HostBridge.ngj"
+      rel.startsWith("core/src/main/yame/") &&
+      rel.endsWith(".yame") &&
+      rel !== "core/src/main/yame/chaldeas/core/bridge/HostBridge.yame"
     ) {
       const content = readText(rel);
       const lines = content.split("\n");
@@ -53,11 +63,11 @@ export function runRepoGuards({
         const ioMatch = lineText.match(/\b(?:java\.io\.|java\.nio\.file\.|java\.net\.|io\.javalin\.)/);
         if (ioMatch) {
           addViolation(
-            "chaldeas-ngj-core-isolation",
+            "chaldeas-yame-core-isolation",
             rel,
             idx + 1,
-            `Direct host I/O/network reference '${ioMatch[0]}' inside pure NGJ module`,
-            "Route host I/O and network effects through @java_adapter declarations in core/src/main/ngj/chaldeas/core/bridge/HostBridge.ngj.",
+            `Direct host I/O/network reference '${ioMatch[0]}' inside pure YAME module`,
+            "Route host I/O and network effects through @java_adapter declarations in core/src/main/yame/chaldeas/core/bridge/HostBridge.yame.",
           );
         }
       });
@@ -118,10 +128,10 @@ export function runRepoGuards({
   checkPattern(
     "core/build.gradle.kts",
     [
-      { re: /id\("dev\.ngj"\)/, msg: 'core/build.gradle.kts must keep id("dev.ngj") plugin' },
+      { re: /id\("dev\.yame"\)/, msg: 'core/build.gradle.kts must keep id("dev.yame") plugin' },
       { re: /target\.set\("java25"\)/, msg: 'core/build.gradle.kts must keep target.set("java25")' },
     ],
-    "Restore NGJ v0.3 Gradle plugin and java25 target configuration in core/build.gradle.kts.",
+    "Restore YAME v0.3 Gradle plugin and java25 target configuration in core/build.gradle.kts.",
   );
 
   checkPattern(

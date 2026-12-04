@@ -397,7 +397,7 @@ public final class ChaldeasServer implements AutoCloseable {
         ChaldeasServer server = new ChaldeasServer(repo, host, port, staticDir, devOrigin);
         int actualPort = server.start();
         System.out.println("Chaldeas server listening at http://" + host + ":" + actualPort
-            + " (repo=" + repo + ", runtime=JDK " + Runtime.version().feature() + " + NGJ v0.3)");
+            + " (repo=" + repo + ", runtime=JDK " + Runtime.version().feature() + " + YAME v0.3)");
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
     }
 }

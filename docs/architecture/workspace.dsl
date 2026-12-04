@@ -19,12 +19,12 @@ workspace "Chaldeas" "Human + AI Agent Git-Local-First Living Documentation Plat
 
             localServer = container "Local JVM Server (:server)" "Serves SPA assets, HTTP/WebSocket JSON-RPC 2.0 API, file watcher, and localhost security guard." "Java 25, Javalin"
 
-            ngjCore = container "NGJ Domain Core (:core)" "Pure layout merge, hierarchy/breadcrumb resolution, and effect-checked workspace orchestration." "NGJ v0.3 (--target=java25)" {
-                tags "NGJ"
-                modelDtos = component "Domain Model & JsonCodec" "Value records, enums, and reflectionless @derive(JsonCodec) DTOs." "NGJ record / enum"
-                layoutEngine = component "Pure Layout & Hierarchy Engine" "Preserves manual coordinates, computes fallback layout, resolves zoom breadcrumbs and filters." "NGJ pure effects()"
-                workspaceBridge = component "Adapter Boundary Bridge" "Declares @java_adapter extern fn bindings with FsRead, FsWrite, Clock effects." "NGJ @java_adapter"
-                workspaceService = component "Workspace Service" "Orchestrates DSL preview, save, layout persistence, and reset flows." "NGJ effects(FsRead, FsWrite, Clock)"
+            ngjCore = container "YAME Domain Core (:core)" "Pure layout merge, hierarchy/breadcrumb resolution, and effect-checked workspace orchestration." "YAME v0.3 (--target=java25)" {
+                tags "YAME"
+                modelDtos = component "Domain Model & JsonCodec" "Value records, enums, and reflectionless @derive(JsonCodec) DTOs." "YAME record / enum"
+                layoutEngine = component "Pure Layout & Hierarchy Engine" "Preserves manual coordinates, computes fallback layout, resolves zoom breadcrumbs and filters." "YAME pure effects()"
+                workspaceBridge = component "Adapter Boundary Bridge" "Declares @java_adapter extern fn bindings with FsRead, FsWrite, Clock effects." "YAME @java_adapter"
+                workspaceService = component "Workspace Service" "Orchestrates DSL preview, save, layout persistence, and reset flows." "YAME effects(FsRead, FsWrite, Clock)"
 
                 workspaceService -> layoutEngine "Merges layout & builds graph views"
                 workspaceService -> workspaceBridge "Invokes host adapters"
@@ -34,7 +34,7 @@ workspace "Chaldeas" "Human + AI Agent Git-Local-First Living Documentation Plat
             hostAdapters = container "Structurizr Host Adapters (:host-adapters)" "Trusted boundary wrapping structurizr-dsl, structurizr-client, structurizr-inspection, and confined file I/O." "Java 25, Structurizr 6.2"
 
             webStudio -> localServer "Sends JSON-RPC preview/save/layout calls & receives push updates" "HTTP / WebSocket"
-            localServer -> ngjCore "Invokes compiled NGJ service entrypoints" "JVM Direct Call"
+            localServer -> ngjCore "Invokes compiled YAME service entrypoints" "JVM Direct Call"
             ngjCore -> hostAdapters "Calls static bridge methods via @java_adapter" "JSON / Primitive Boundary"
             hostAdapters -> gitRepo "Reads/writes workspace.dsl and workspace.json" "Confined File I/O"
             localServer -> gitRepo "Watches docs/architecture for external edits" "NIO WatchService"
@@ -99,7 +99,7 @@ workspace "Chaldeas" "Human + AI Agent Git-Local-First Living Documentation Plat
             autoLayout tb
         }
 
-        component chaldeas.ngjCore "CoreComponents" "NGJ Domain Core (:core) Components" {
+        component chaldeas.ngjCore "CoreComponents" "YAME Domain Core (:core) Components" {
             include *
             autoLayout lr
         }

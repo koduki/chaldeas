@@ -51,7 +51,7 @@ class StructurizrBridgeTest {
 
         String chaldeasSysId = findNodeByName(sysCtx, "Chaldeas Platform").path("id").asText();
         assertEquals("Containers", findNodeByName(sysCtx, "Chaldeas Platform").path("drilldownViewKey").asText());
-        assertEquals("CoreComponents", findNodeByName(containers, "NGJ Domain Core (:core)").path("drilldownViewKey").asText());
+        assertEquals("CoreComponents", findNodeByName(containers, "YAME Domain Core (:core)").path("drilldownViewKey").asText());
 
         assertTrue(sysCtx.path("edges").size() > 0, "SystemContext should have relationships");
         String firstEdgeId = sysCtx.path("edges").get(0).path("id").asText();
