@@ -57,7 +57,7 @@ export function normalizeRel(filePath) {
 
 export function isTextCodeFile(rel) {
   return (
-    /\.(java|kt|kts|js|cjs|mjs|ts|tsx|jsx|py|sh|yml|yaml|json|xml|html|ngj|yame)$/.test(rel) ||
+    /\.(java|kt|kts|js|cjs|mjs|ts|tsx|jsx|py|sh|yml|yaml|json|xml|html|ngj|yame|pro)$/.test(rel) ||
     path.basename(rel) === "Dockerfile"
   );
 }
@@ -528,8 +528,32 @@ export function runCoreGuards(repoRoot, options = {}) {
               coreRel,
               1,
               `Vendored Karakuri Core file was modified locally (sha256 mismatch against ${lockRel})`,
-              "Do not edit Core files downstream. Move repo-specific policies to Overlay files (AGENTS.md, .agents/ship.config.json, .agents/rules/, scripts/guards/repo-guards.mjs) or update upstream koduki/karakuri-harness and run `karakuri sync`.",
+              "Do not edit Core files downstream. Move repo-specific policies to Overlay files (AGENTS.md, .agents/ship.config.json, .agents/rules/, .agents/agent-overlays/, scripts/guards/repo-guards.mjs) or update upstream koduki/karakuri-harness and run `karakuri sync`.",
             );
+          }
+        }
+        if (meta?.overlay && meta?.overlaySha256) {
+          const overlayRel = normalizeRel(meta.overlay);
+          const overlayAbs = path.join(repoRoot, overlayRel);
+          if (!fs.existsSync(overlayAbs)) {
+            addViolation(
+              "karakuri-core-integrity",
+              overlayRel,
+              1,
+              `Agent overlay referenced by ${coreRel} is missing: ${overlayRel}`,
+              `Run karakuri sync to recompose ${coreRel} from ${overlayRel} and update .agents/karakuri.lock.json.`,
+            );
+          } else if (checkAllLocked || files.includes(overlayRel) || files.includes(coreRel)) {
+            const actualOverlaySha = computeSha256(overlayAbs);
+            if (actualOverlaySha !== meta.overlaySha256) {
+              addViolation(
+                "karakuri-core-integrity",
+                overlayRel,
+                1,
+                `Agent overlay ${overlayRel} changed without recomposing ${coreRel} (overlaySha256 mismatch against ${lockRel})`,
+                `Run karakuri sync to recompose ${coreRel} from ${overlayRel} and update .agents/karakuri.lock.json.`,
+              );
+            }
           }
         }
       }

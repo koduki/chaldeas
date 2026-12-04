@@ -12,7 +12,7 @@ const ALLOWED_REACT_HTML_SINKS = new Set([
   "web/src/components/D2Block.tsx",
 ]);
 
-export async function runRepoGuards({
+export function runRepoGuards({
   repoRoot,
   files,
   shouldCheck,

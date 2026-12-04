@@ -14,18 +14,21 @@ const ANSI_RE = /\x1B\[[0-9;]*[A-Za-z]/g;
 const GHA_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+/;
 const NOISE_LINE_RE = /^(Download https?:\/\/|> Task :(?:[a-z0-9_-]+:)*\S+\s+UP-TO-DATE|Calculating task graph|Configuration cache|^\s*\d+%\s+|^\s*#\s+duration_ms|^\s*ok\s+\d+\s+-)/i;
 
-const ERROR_LINE_RE = /(GUARD FAILED|FAIL:|ERROR:|::error::|FAILURE:|Execution failed for task|AssertionError|AssertionFailedError|Exception:|Error:|not ok \d+|error:\s+|SyntaxError:|TypeError:|ReferenceError:|FAILED \(|Traceback \(most recent call last\)|cannot find symbol|incompatible types|Unresolved reference:|Cannot find a Java installation|UnsupportedClassVersionError|Preview features are not enabled|error TS\d+:|ELIFECYCLE)/i;
+const ERROR_LINE_RE = /(GUARD FAILED|FAIL:|ERROR:|::error::|FAILURE:|Execution failed for task|AssertionError|AssertionFailedError|Exception:|Error:|not ok \d+|error:\s+|e:\s+file:\/\/|SyntaxError:|TypeError:|ReferenceError:|FAILED \(|Traceback \(most recent call last\)|cannot find symbol|incompatible types|Unresolved reference|Compilation error|Cannot find a Java installation|UnsupportedClassVersionError|Preview features are not enabled|error TS\d+:|ELIFECYCLE)/i;
 
 const CATEGORIES = [
-  { id: "guard_violation", re: /GUARD FAILED|\[no-lint-or-type-bypass\]|\[no-test-skip-or-ignore\]|\[no-secret-or-keystore-commit\]|\[custom-subagent-frontmatter\]|\[oracle-test-integrity\]|\[karakuri-core-integrity\]|\[agents-config-json-validity\]/i },
-  { id: "valhalla_jdk_check", re: /UnsupportedClassVersionError|Preview features are not enabled|\brequires\s+JDK\s*28\b|Valhalla\s+JDK[^\n]*(?:required|missing|not found|failed|error)/i },
+  { id: "guard_violation", re: /GUARD FAILED|\[no-lint-or-type-bypass\]|\[no-test-skip-or-ignore\]|\[no-new-java-suppress\]|\[no-new-kotlin-suppress\]|\[valhalla-and-build-invariants\]|\[no-compiler-llm-dependency\]|\[workspace-trust-and-acp-scope\]|\[extension-module-boundary\]|\[no-secret-or-keystore-commit\]|\[custom-subagent-frontmatter\]|\[oracle-test-integrity\]|\[karakuri-core-integrity\]|\[agents-config-json-validity\]/i },
+  { id: "apk_elf_alignment", re: /(?:FAIL(?:ED)?|ERROR)[^\n]*16KB LOAD alignment|not 16KB[- ]aligned|LOAD offset=[^\n]*(?:not 16KB|fail|error|invalid)|ELF alignment (?:check )?failed|has no LOAD segments|libproot(?:-loader)?\.so[^\n]*(?:not 16KB|align[^\n]*(?:fail|error)|FAILED|error|missing|invalid)/i },
+  { id: "runtime_asset_lock", re: /runtime-assets\.py[^\n]*(?:fail|error|mismatch|unknown|exit)|sha256\s+mismatch|size mismatch|unknown lock entry/i },
+  { id: "openvscode_smoke", re: /OpenVSCode Server smoke test failed|remoteagent\.log/i },
+  { id: "valhalla_jdk_check", re: /UnsupportedClassVersionError|Preview features are not enabled|\bTARGET-02:|\brequires\s+JDK\s*28\b|Valhalla\s+JDK[^\n]*(?:required|missing|not found|failed|error)/i },
   { id: "gradle_toolchain", re: /Cannot find a Java installation[^\n]*matching:|Toolchain download repositories have not been configured/i },
-  { id: "gradle_compile", re: /compile(?:Debug|Release|Test)?(?:Java|Kotlin)|cannot find symbol|incompatible types|Unresolved reference:|\.(?:java|kt):\d+:(?:\d+:)?\s*error:/i },
-  { id: "gradle_test", re: /:(?:test|[a-z0-9_-]+:test\S*)\b|AssertionFailedError|AssertionError|\bTest\s*>\s*\S+\s+FAILED/i },
+  { id: "gradle_compile", re: /compile\w*(?:Java|Kotlin)|cannot find symbol|incompatible types|Unresolved reference|Compilation error|e:\s+file:\/\/|\.(?:java|kt):\d+:(?:\d+:)?\s*error:/i },
+  { id: "gradle_test", re: /testDebugUnitTest|testDebugMediumUnitTest|testReleaseUnitTest|:(?:test|[a-z0-9_-]+:test\S*)\b|AssertionFailedError|AssertionError|\bTest\s*>\s*\S+\s+FAILED/i },
   { id: "web_build", re: /error TS\d+:|vite build|tsc --noEmit|ERR_PNPM|ELIFECYCLE/i },
   { id: "docker_build", re: /ERROR\s+\[[^\]]+\]|failed to solve:|docker build[^\n]*failed/i },
   { id: "node_test", re: /not ok \d+|tests\/.*\.test\.cjs|node --check/i },
-  { id: "python_test", re: /test_.*_oracle\.py|Traceback \(most recent call last\)/i },
+  { id: "python_test", re: /test_.*_oracle\.py|test_runtime_assets\.py|Traceback \(most recent call last\)/i },
 ];
 
 function classifyLines(lines) {

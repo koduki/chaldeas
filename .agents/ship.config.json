@@ -147,6 +147,7 @@
       "(^|/)\\.agents/ship\\.config\\.json$",
       "(^|/)\\.agents/karakuri\\.lock\\.json$",
       "(^|/)\\.agents/agents/",
+      "(^|/)\\.agents/agent-overlays/",
       "(^|/)\\.agents/skills/ship/",
       "(^|/)gradle/wrapper/gradle-wrapper\\.properties$",
       "(^|/)(LICENSE|THIRD_PARTY_NOTICES\\.md)$",
