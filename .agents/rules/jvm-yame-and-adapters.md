@@ -1,8 +1,8 @@
-# JVM (JDK 25), NGJ v0.3 & Host Adapters Rules
+# JVM (JDK 25), YAME v0.3 & Host Adapters Rules
 
 1. **Pure `:core` vs Trusted `:host-adapters` Boundary**:
-   - `:core` (`core/src/main/ngj/`, compiled with `dev.ngj` `--target=java25`) must express external side effects strictly via `@java_adapter` declarations in `HostBridge.ngj` with explicit `effects(...)` signatures (`FsRead`, `FsWrite`, `Clock`).
-   - Never introduce direct `java.io.*`, `java.nio.file.*`, `java.net.*`, or `io.javalin.*` calls inside pure NGJ modules under `core/src/main/ngj/`.
+   - `:core` (`core/src/main/yame/`, compiled with `dev.yame` `--target=java25`) must express external side effects strictly via `@java_adapter` declarations in `HostBridge.yame` with explicit `effects(...)` signatures (`FsRead`, `FsWrite`, `Clock`).
+   - Never introduce direct `java.io.*`, `java.nio.file.*`, `java.net.*`, or `io.javalin.*` calls inside pure YAME modules under `core/src/main/yame/`.
 
 2. **Repository-Confined File I/O (`ConfinedFileBridge`)**:
    - All file and docs reads/writes must resolve through `ConfinedFileBridge.resolveConfined(repoRoot, targetPath)`, canonicalizing ancestors with `toRealPath()` to block symlink escapes and path traversal.

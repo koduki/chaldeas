@@ -4,10 +4,10 @@
 
 ## アーキテクチャ概要
 
-実行時ランタイムは **JDK 25 上の単一 JVM プロセス（Java 25 + [NGJ v0.3](https://github.com/koduki/ngj)）** に統一し、本家 Structurizr ライブラリ（`structurizr-dsl` / `structurizr-client` / `structurizr-inspection`）を信頼境界モジュールへ組み込んでいます。
+実行時ランタイムは **JDK 25 上の単一 JVM プロセス（Java 25 + [YAME v0.3](https://github.com/koduki/yame)）** に統一し、本家 Structurizr ライブラリ（`structurizr-dsl` / `structurizr-client` / `structurizr-inspection`）を信頼境界モジュールへ組み込んでいます。
 
 - `:host-adapters`（Java 25）: Structurizr DSL パース・`workspace.json` レイアウトマージ・Inspection・テーマ JSON オフラインキャッシュ解決（`ThemeCacheResolver`）・リポジトリ閉じ込めファイル／ドキュメント I/O（`ConfinedFileBridge` / `DocsBridge`）
-- `:core`（NGJ v0.3, `dev.ngj`, `--target=java25`）: `@derive(JsonCodec)` 値型モデル、純粋関数（`effects()`）によるネスト階層レイアウト正規化・座標マージ・Markdown/ADR カタログ＆双方向リンク構築（`DocsEngine.ngj`）、`@java_adapter` 経由のワークスペース／ドキュメント制御
+- `:core`（YAME v0.3, `dev.yame`, `--target=java25`）: `@derive(JsonCodec)` 値型モデル、純粋関数（`effects()`）によるネスト階層レイアウト正規化・座標マージ・Markdown/ADR カタログ＆双方向リンク構築（`DocsEngine.yame`）、`@java_adapter` 経由のワークスペース／ドキュメント制御
 - `:server`（Java 25 / Javalin）: HTTP / WebSocket JSON-RPC 2.0 サーバー（`docs/*` API・RPC 含む）、`WatchService` 再帰監視 Push（`.dsl` / `.json` / `.md`）、`localhost` セキュリティ、ビルド済み SPA 配信
 - `web/`（React 19 + TypeScript + Vite + React Flow + Monaco Editor + Mermaid + D2 WASM）:
   - **Portal / Reader Mode**: 統合ナビゲーションツリー、GFM Markdown、ADR ライフサイクル管理、インタラクティブ `:::c4-view` ライブ埋め込み、Mermaid / D2 インライン描画
@@ -20,7 +20,7 @@
 - [本番インフラ＆NW 構成 (`02-infra-nw.md` — Rich Cloud・D2 埋め込み)](docs/specs/02-infra-nw.md)
 - [Phase 1 詳細設計書](docs/specs/phase1-design.md)
 - [Phase 2 詳細設計書](docs/specs/phase2-design.md)
-- [ADR-0001: JDK 25 + NGJ v0.3 による単一 JVM バックエンド構成](docs/adr/0001-single-jvm-ngj-architecture.md)
+- [ADR-0001: JDK 25 + YAME/NGJ v0.3 による単一 JVM バックエンド構成](docs/adr/0001-single-jvm-ngj-architecture.md)
 - [ADR-0002: Structurizr テーマ JSON と Markdown ライブ図埋め込みの採用](docs/adr/0002-cloud-themes-and-live-markdown-embed.md)
 - [ドッグフーディング用アーキテクチャモデル (`workspace.dsl`)](docs/architecture/workspace.dsl)
 
@@ -30,10 +30,10 @@
 
 - JDK 25+
 - Node.js 22+ & pnpm（フロントエンドのビルド・開発時のみ。本番実行時は不要）
-- [koduki/ngj](https://github.com/koduki/ngj) をローカル Maven へ公開済み（または `-PngjDir=/path/to/ngj` で複合ビルド指定）:
+- [koduki/yame](https://github.com/koduki/yame) をローカル Maven へ公開済み（または `-PyameDir=/path/to/yame` で複合ビルド指定）:
   ```bash
-  # koduki/ngj リポジトリにて
-  NGJ_BUILD_JDK_VERSION=25 ./gradlew publishToMavenLocal
+  # koduki/yame リポジトリにて
+  YAME_BUILD_JDK_VERSION=25 ./gradlew :compiler:publishToMavenLocal :gradle-plugin:publishToMavenLocal
   ```
 
 ### バックエンド検証＆ビルド

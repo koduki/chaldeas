@@ -1,17 +1,20 @@
 #!/usr/bin/env node
 /**
- * Karakuri Harness unified guard runner (pre-commit, PostToolUse hook, and CI).
+ * Karakuri Harness unified synchronous guard runner (pre-commit, PostToolUse hook, and CI).
  * Executes immutable Core guards (`core-guards.mjs`) and, if present, loads
- * repository-specific Overlay guards from `scripts/guards/repo-guards.mjs`.
+ * repository-specific Overlay guards from `scripts/guards/repo-guards.mjs` (or `.cjs`),
+ * falling back to the host repo's sibling `repo-guards.mjs` when running against minimal
+ * fixture directories unless disabled via `skipRepoGuards: true` / `useHostRepoGuards: false`.
  *
  * Design principles:
  * - Zero external dependencies (runs on standard Node 22+).
+ * - Synchronous `runGuards(...)` API compatible with both sync and `await` callers.
  * - Cannot be bypassed with inline ignore comments.
- * - Dynamically resolves `repo-guards.mjs` relative to `repoRoot` with mtime cache-busting.
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import {
   isTextCodeFile,
   listTrackedFiles,
@@ -19,7 +22,32 @@ import {
   runCoreGuards,
 } from "./core-guards.mjs";
 
-export async function runGuards(repoRoot, options = {}) {
+const req = createRequire(import.meta.url);
+const HOST_GUARDS_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+function resolveRepoGuardsPath(resolvedRoot, options = {}) {
+  if (options.skipRepoGuards === true) return null;
+
+  for (const name of ["repo-guards.mjs", "repo-guards.cjs"]) {
+    const candidate = path.join(resolvedRoot, "scripts", "guards", name);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  if (options.useHostRepoGuards !== false) {
+    for (const name of ["repo-guards.mjs", "repo-guards.cjs"]) {
+      const sibling = path.join(HOST_GUARDS_DIR, name);
+      if (fs.existsSync(sibling)) {
+        return sibling;
+      }
+    }
+  }
+
+  return null;
+}
+
+export function runGuards(repoRoot, options = {}) {
   const resolvedRoot = path.resolve(repoRoot);
   const { changedOnly = false } = options;
   const config = options.config || loadShipConfigSafe(resolvedRoot);
@@ -39,14 +67,16 @@ export async function runGuards(repoRoot, options = {}) {
   };
   const readText = (rel) => fs.readFileSync(path.join(resolvedRoot, rel), "utf8");
 
-  const repoGuardsAbs = path.join(resolvedRoot, "scripts", "guards", "repo-guards.mjs");
-  if (fs.existsSync(repoGuardsAbs)) {
+  const repoGuardsAbs = resolveRepoGuardsPath(resolvedRoot, options);
+  if (repoGuardsAbs) {
     try {
-      const mtimeMs = Math.trunc(fs.statSync(repoGuardsAbs).mtimeMs);
-      const pluginUrl = `${pathToFileURL(repoGuardsAbs).href}?mtime=${mtimeMs}`;
-      const plugin = await import(pluginUrl);
+      const resolvedPlugin = req.resolve(repoGuardsAbs);
+      if (repoGuardsAbs.endsWith(".cjs")) {
+        delete req.cache[resolvedPlugin];
+      }
+      const plugin = req(resolvedPlugin);
       if (typeof plugin.runRepoGuards === "function") {
-        await plugin.runRepoGuards({
+        const res = plugin.runRepoGuards({
           repoRoot: resolvedRoot,
           files,
           changedOnly,
@@ -56,14 +86,17 @@ export async function runGuards(repoRoot, options = {}) {
           readText,
           isTextCodeFile,
         });
+        if (res && typeof res.then === "function") {
+          throw new Error("repo-guards.mjs runRepoGuards() must be synchronous (returned a Promise).");
+        }
       }
     } catch (err) {
       addViolation(
         "repo-guards-load-error",
         "scripts/guards/repo-guards.mjs",
         1,
-        `Failed to execute repo-guards.mjs plugin: ${err.message}`,
-        "Fix syntax or runtime errors in scripts/guards/repo-guards.mjs.",
+        `Failed to execute repo-guards plugin: ${err.message}`,
+        "Fix syntax or runtime errors in scripts/guards/repo-guards.mjs (ensure runRepoGuards is synchronous).",
       );
     }
   }
@@ -84,7 +117,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const repoRoot = process.cwd();
   const cfg = loadShipConfigSafe(repoRoot);
   const projectName = cfg?.project?.name || "Karakuri";
-  const report = await runGuards(repoRoot, { changedOnly, config: cfg });
+  const report = runGuards(repoRoot, { changedOnly, config: cfg });
 
   if (asJson) {
     console.log(JSON.stringify(report, null, 2));

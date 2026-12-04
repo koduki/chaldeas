@@ -28,6 +28,7 @@ const DEFAULT_PROTECTED = [
   /(^|\/)\.agents\/ship\.config\.json$/,
   /(^|\/)\.agents\/karakuri\.lock\.json$/,
   /(^|\/)\.agents\/agents\//,
+  /(^|\/)\.agents\/agent-overlays\//,
   /(^|\/)\.agents\/skills\/ship\//,
   /(^|\/)(LICENSE|THIRD_PARTY_NOTICES\.md)$/,
   /(^|\/)LICENSES\//,

@@ -501,7 +501,7 @@ export function App() {
             </button>
           )}
 
-          <div className="metric-chip" title="Server parse + NGJ layout merge latency">
+          <div className="metric-chip" title="Server parse + YAME layout merge latency">
             <span className={`status-dot ${connection}`} />
             <span>{workspaceState ? `${workspaceState.parseTimeMs} ms` : '--'}</span>
           </div>

@@ -1,12 +1,12 @@
 plugins {
     `java-library`
-    id("dev.ngj") version "0.1.0-SNAPSHOT"
+    id("dev.yame") version "0.1.0-SNAPSHOT"
 }
 
 val junitVersion = providers.gradleProperty("junitVersion").get()
 val jacksonVersion = providers.gradleProperty("jacksonVersion").get()
 
-ngj {
+yame {
     target.set("java25")
 }
 
@@ -19,19 +19,20 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// Expose NGJ compiled classes to downstream Java modules via apiElements / runtimeElements variants
-val ngjClassesDir = tasks.named<ngj.gradle.NgjCompileTask>("compileNgj").flatMap { it.outputDir }
+// Expose YAME compiled classes to downstream Java modules via apiElements / runtimeElements variants
+val yameClassesDir = tasks.named<yame.gradle.YameCompileTask>("compileYame").flatMap { it.outputDir }
 
 configurations.named("apiElements") {
     outgoing.variants.named("classes") {
-        artifact(ngjClassesDir) {
+        artifact(yameClassesDir) {
             type = ArtifactTypeDefinition.JVM_CLASS_DIRECTORY
-            builtBy(tasks.named("compileNgj"))
+            builtBy(tasks.named("compileYame"))
         }
     }
 }
 
 tasks.named<Jar>("jar") {
-    dependsOn("compileNgj")
-    from(ngjClassesDir)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    dependsOn("compileYame")
+    from(yameClassesDir)
 }

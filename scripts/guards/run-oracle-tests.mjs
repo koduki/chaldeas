@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
  * Config-driven clean-room oracle test discoverer and runner (karakuri-harness Core).
- * Reads `oracleTesting.discovery` and `oracleTesting.locations` from `.agents/ship.config.json`.
+ * Reads `oracleTesting.discovery` and `oracleTesting.locations` from `.agents/ship.config.json`
+ * (falling back to the host repository's `.agents/ship.config.json` when invoked on minimal
+ * temp fixture directories that omit `.agents/ship.config.json`).
  *
  * Options:
  *   --require-non-empty : fail if zero oracle test files exist (used after S3a).
@@ -12,14 +14,26 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-function loadShipConfig(repoRoot) {
+const HOST_REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+function loadShipConfigWithFallback(repoRoot) {
   const cfgPath = path.join(repoRoot, ".agents", "ship.config.json");
-  if (!fs.existsSync(cfgPath)) return {};
-  try {
-    return JSON.parse(fs.readFileSync(cfgPath, "utf8"));
-  } catch {
-    return {};
+  if (fs.existsSync(cfgPath)) {
+    try {
+      return JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+    } catch {
+      return {};
+    }
   }
+  const hostCfgPath = path.join(HOST_REPO_ROOT, ".agents", "ship.config.json");
+  if (fs.existsSync(hostCfgPath)) {
+    try {
+      return JSON.parse(fs.readFileSync(hostCfgPath, "utf8"));
+    } catch {
+      return {};
+    }
+  }
+  return {};
 }
 
 function inferJvmDirsFromLocations(locations = {}) {
@@ -44,7 +58,7 @@ function inferJvmDirsFromLocations(locations = {}) {
 }
 
 export function discoverOracleTests(repoRoot) {
-  const cfg = loadShipConfig(repoRoot);
+  const cfg = loadShipConfigWithFallback(repoRoot);
   const discovery = cfg?.oracleTesting?.discovery || {};
   const nodeDirRel = discovery.nodeDir || "tests/oracle";
   const pythonDirRel = discovery.pythonDir || "tests/oracle";
@@ -53,6 +67,8 @@ export function discoverOracleTests(repoRoot) {
   const pythonFiles = [];
   const jvmFiles = [];
   const jvmNotes = [];
+  const javaNotes = [];
+  const kotlinNotes = [];
 
   const nodeDirAbs = path.join(repoRoot, nodeDirRel);
   if (fs.existsSync(nodeDirAbs)) {
@@ -96,16 +112,26 @@ export function discoverOracleTests(repoRoot) {
     }
     if (foundInDir > 0 && spec.note) {
       jvmNotes.push(spec.note);
+      if (suffix.endsWith(".java")) javaNotes.push(spec.note);
+      if (suffix.endsWith(".kt")) kotlinNotes.push(spec.note);
     }
   }
+
+  const sortedJvm = jvmFiles.sort();
+  const javaFiles = sortedJvm.filter((f) => f.endsWith(".java"));
+  const kotlinFiles = sortedJvm.filter((f) => f.endsWith(".kt"));
 
   return {
     nodeFiles: nodeFiles.sort(),
     pythonFiles: pythonFiles.sort(),
-    jvmFiles: jvmFiles.sort(),
+    jvmFiles: sortedJvm,
+    javaFiles,
+    kotlinFiles,
     jvmNotes,
+    javaNotes,
+    kotlinNotes,
     pythonDir: pythonDirRel,
-    total: nodeFiles.length + pythonFiles.length + jvmFiles.length,
+    total: nodeFiles.length + pythonFiles.length + sortedJvm.length,
   };
 }
 
@@ -156,6 +182,14 @@ export function runOracleSuites(repoRoot, options = {}) {
     passed,
     discovered,
     jvmNote: discovered.jvmNotes.length > 0 ? discovered.jvmNotes.join(" ") : null,
+    javaNote:
+      discovered.javaFiles.length > 0
+        ? discovered.javaNotes.join(" ") || "Java oracle tests execute via Gradle."
+        : null,
+    kotlinNote:
+      discovered.kotlinFiles.length > 0
+        ? discovered.kotlinNotes.join(" ") || "Kotlin oracle tests execute via Gradle."
+        : null,
     runs,
   };
 }

@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  jvm-and-yame:
+    name: JDK 25 + YAME Gradle Check & FatJar
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Chaldeas
+        uses: actions/checkout@v4
+        with:
+          path: chaldeas
+
+      - name: Checkout YAME Compiler & Gradle Plugin
+        uses: actions/checkout@v4
+        with:
+          repository: koduki/yame
+          ref: main
+          path: yame
+
+      - name: Setup JDK 25 (YAME + Chaldeas Toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Setup JDK 21 (Gradle Daemon & dev.yame Plugin Compat)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Publish YAME Compiler, Runtime & Gradle Plugin to mavenLocal
+        working-directory: yame
+        env:
+          YAME_BUILD_JDK_VERSION: "25"
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon :compiler:publishToMavenLocal :gradle-plugin:publishToMavenLocal
+
+      - name: Run Chaldeas Gradle Check & Build FatJar
+        working-directory: chaldeas
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon check :server:fatJar
+
+  web-build:
+    name: Web Studio TypeScript & Vite Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Install web dependencies & build production bundle
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web run build

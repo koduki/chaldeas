@@ -12,7 +12,7 @@
       "docs/specs/phase1-design.md",
       "docs/specs/phase2-design.md"
     ],
-    "truthfulnessNote": "Host Node/guard checks do NOT prove JDK 25 + NGJ v0.3 Gradle checks (./gradlew check) or web Vite/tsc builds (pnpm --dir web run build). Always record unexecuted JVM/NGJ/Vite checks as NOT RUN."
+    "truthfulnessNote": "Host Node/guard checks do NOT prove JDK 25 + YAME v0.3 Gradle checks (./gradlew check) or web Vite/tsc builds (pnpm --dir web run build). Always record unexecuted JVM/YAME/Vite checks as NOT RUN."
   },
   "execution": {
     "primaryEnvironment": "remote-agent",
@@ -50,7 +50,7 @@
     }
   },
   "layers": {
-    "wave1Description": "Strictly disjoint modules: :core (NGJ v0.3 core/src/main/ngj/), :host-adapters (Structurizr / ConfinedFileBridge / DocsBridge), or web/ (React 19 + TypeScript + Vite).",
+    "wave1Description": "Strictly disjoint modules: :core (YAME v0.3 core/src/main/yame/), :host-adapters (Structurizr / ConfinedFileBridge / DocsBridge), or web/ (React 19 + TypeScript + Vite).",
     "wave2Description": "Sequential integration wiring: :server (Javalin HTTP/WS JSON-RPC, LocalSecurityGuard, NgjCoreInvoker, WorkspaceFileWatcher)."
   },
   "grilling": {
@@ -78,13 +78,13 @@
           "key": "serverJava",
           "dir": "server/src/test/java/chaldeas/oracle",
           "suffix": "OracleTest.java",
-          "note": "Server Java oracle tests execute via `./gradlew :server:test --tests 'chaldeas.oracle.*'` when JDK 25 + NGJ are available."
+          "note": "Server Java oracle tests execute via `./gradlew :server:test --tests 'chaldeas.oracle.*'` when JDK 25 + YAME are available."
         },
         {
           "key": "coreJava",
           "dir": "core/src/test/java/chaldeas/oracle",
           "suffix": "OracleTest.java",
-          "note": "Core Java oracle tests execute via `./gradlew :core:test --tests 'chaldeas.oracle.*'` when JDK 25 + NGJ are available."
+          "note": "Core Java oracle tests execute via `./gradlew :core:test --tests 'chaldeas.oracle.*'` when JDK 25 + YAME are available."
         }
       ]
     },
@@ -110,7 +110,7 @@
     "findingCategories": [
       "path-confinement",
       "security-guard",
-      "ngj-effect-boundary",
+      "yame-effect-boundary",
       "layout-dsl-separation",
       "websocket-lifecycle",
       "xss-sanitization",
@@ -147,6 +147,7 @@
       "(^|/)\\.agents/ship\\.config\\.json$",
       "(^|/)\\.agents/karakuri\\.lock\\.json$",
       "(^|/)\\.agents/agents/",
+      "(^|/)\\.agents/agent-overlays/",
       "(^|/)\\.agents/skills/ship/",
       "(^|/)gradle/wrapper/gradle-wrapper\\.properties$",
       "(^|/)(LICENSE|THIRD_PARTY_NOTICES\\.md)$",
@@ -176,7 +177,7 @@
     "oracle": "node scripts/guards/run-oracle-tests.mjs",
     "syntax": [
       "bash -n .githooks/pre-commit scripts/*.sh",
-      "node --check scripts/guards/run-all-guards.mjs scripts/guards/run-oracle-tests.mjs scripts/guards/ci-log-compressor.mjs scripts/guards/repo-guards.mjs .agents/skills/ship/scripts/state.mjs"
+      "node --check scripts/guards/core-guards.mjs scripts/guards/repo-guards.mjs scripts/guards/run-all-guards.mjs scripts/guards/run-oracle-tests.mjs scripts/guards/ci-log-compressor.mjs .agents/skills/ship/scripts/state.mjs"
     ],
     "tests": [
       "node --test tests/chaldeas-guards.test.cjs"

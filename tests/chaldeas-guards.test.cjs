@@ -34,13 +34,15 @@ test('Chaldeas ship.config.json (Schema v3), AGENTS.md (<= 90 lines), rules, and
 
   const ruleFiles = fs.readdirSync(path.join(REPO_ROOT, '.agents', 'rules')).filter((f) => f.endsWith('.md')).sort();
   assert.deepEqual(ruleFiles, [
-    'jvm-ngj-and-adapters.md',
+    'jvm-yame-and-adapters.md',
     'server-security-and-web.md',
     'specs-docs-and-ci.md',
   ]);
 
   const lock = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, '.agents', 'karakuri.lock.json'), 'utf8'));
   assert.equal(lock.harness, 'koduki/karakuri-harness');
+  assert.equal(lock.version, '0.2.1');
+  assert.equal(lock.sourceRef, 'v0.2.1');
   assert.ok(Object.keys(lock.files).length >= 20);
   for (const [rel, meta] of Object.entries(lock.files)) {
     const abs = path.join(REPO_ROOT, rel);
@@ -51,12 +53,13 @@ test('Chaldeas ship.config.json (Schema v3), AGENTS.md (<= 90 lines), rules, and
 
 test('run-all-guards passes cleanly on the live Chaldeas repository', async () => {
   const { runGuards } = await import('../scripts/guards/run-all-guards.mjs');
-  const report = await runGuards(REPO_ROOT, { changedOnly: false });
+  const report = runGuards(REPO_ROOT, { changedOnly: false });
+  assert.equal(report instanceof Promise, false);
   assert.equal(report.passed, true, `Unexpected guard violations: ${JSON.stringify(report.violations, null, 2)}`);
   assert.ok(report.checkedFiles >= 40);
 });
 
-test('Chaldeas repo-guards and karakuri-core-integrity catch Java suppressions, security/build drift, NGJ IO leaks, Web XSS sinks, and Core tampering', async () => {
+test('Chaldeas repo-guards and karakuri-core-integrity catch Java suppressions, security/build drift, YAME IO leaks, Web XSS sinks, and Core tampering', async () => {
   const { runGuards } = await import('../scripts/guards/run-all-guards.mjs');
   const tmp = makeTempDir('chaldeas-guards-test-');
 
@@ -79,13 +82,13 @@ test('Chaldeas repo-guards and karakuri-core-integrity catch Java suppressions, 
       '@SuppressWarnings("unchecked")\nclass Leaky {}\n',
     );
 
-    // 2) NGJ pure core direct java.io / java.nio.file access (HostBridge.ngj stays exempt)
+    // 2) YAME pure core direct java.io / java.nio.file access (HostBridge.yame stays exempt)
     write(
-      'core/src/main/ngj/chaldeas/core/bridge/HostBridge.ngj',
+      'core/src/main/yame/chaldeas/core/bridge/HostBridge.yame',
       '@java_adapter("chaldeas.adapters.ConfinedFileBridge.nowMillis")\npublic extern fn nowMillis() -> Long effects(Clock);\n',
     );
     write(
-      'core/src/main/ngj/chaldeas/core/service/BadService.ngj',
+      'core/src/main/yame/chaldeas/core/service/BadService.yame',
       'val f = java.nio.file.Path.of("/etc/passwd");\n',
     );
 
@@ -123,20 +126,21 @@ test('Chaldeas repo-guards and karakuri-core-integrity catch Java suppressions, 
       JSON.stringify({
         schema: 1,
         harness: 'koduki/karakuri-harness',
-        version: '0.1.0',
+        version: '0.2.1',
         files: {
           '.agents/skills/ship/scripts/state.mjs': { sha256: '0000000000000000', mode: '0755' },
         },
       }),
     );
 
-    const report = await runGuards(tmp, { changedOnly: false });
+    const report = runGuards(tmp, { changedOnly: false });
+    assert.equal(report instanceof Promise, false);
     assert.equal(report.passed, false);
 
     const ids = new Set(report.violations.map((v) => v.ruleId));
     for (const expected of [
       'chaldeas-no-new-java-suppress',
-      'chaldeas-ngj-core-isolation',
+      'chaldeas-yame-core-isolation',
       'chaldeas-web-html-sink-allowlist',
       'chaldeas-security-and-build-invariants',
       'karakuri-core-integrity',
@@ -144,13 +148,13 @@ test('Chaldeas repo-guards and karakuri-core-integrity catch Java suppressions, 
       assert.ok(ids.has(expected), `Expected ${expected}, got: ${Array.from(ids).join(', ')}`);
     }
 
-    // MermaidBlock.tsx and HostBridge.ngj must NOT trigger violations
+    // MermaidBlock.tsx and HostBridge.yame must NOT trigger violations
     assert.equal(
       report.violations.some((v) => v.file.endsWith('MermaidBlock.tsx')),
       false,
     );
     assert.equal(
-      report.violations.some((v) => v.file.endsWith('HostBridge.ngj')),
+      report.violations.some((v) => v.file.endsWith('HostBridge.yame')),
       false,
     );
     // EvilPanel.tsx and dom.ts must trigger chaldeas-web-html-sink-allowlist
