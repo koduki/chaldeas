@@ -1,9 +1,11 @@
 import type {
   DocDocument,
   DocsCatalog,
+  DslValidationResult,
   ExternalChangeNotification,
   LayoutSaveResult,
   Point,
+  SelectionContextResult,
   SessionInfo,
   WorkspaceLoadResponse,
   WorkspaceState
@@ -225,6 +227,42 @@ export class ChaldeasRpcClient {
       'docs/save',
       payload,
       () => this.restJson<DocDocument>('/api/docs/content', { method: 'PUT', body: JSON.stringify(payload) })
+    );
+  }
+
+  validateDsl(dsl: string): Promise<DslValidationResult> {
+    const payload = { dsl };
+    return this.callRpc<DslValidationResult>(
+      'dsl/validate',
+      payload,
+      () => this.restJson<DslValidationResult>('/api/validate', { method: 'POST', body: JSON.stringify(payload) })
+    );
+  }
+
+  getSelectionContext(
+    viewKey: string,
+    nodeIds: string[],
+    edgeIds: string[],
+    includeAdrContent = false,
+    dsl?: string
+  ): Promise<SelectionContextResult> {
+    const payload: Record<string, unknown> = {
+      viewKey,
+      nodeIds,
+      edgeIds,
+      includeAdrContent
+    };
+    if (dsl !== undefined) {
+      payload.dsl = dsl;
+    }
+    return this.callRpc<SelectionContextResult>(
+      'selection/context',
+      payload,
+      () =>
+        this.restJson<SelectionContextResult>('/api/selection/context', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        })
     );
   }
 }

@@ -247,3 +247,121 @@ public record DocsCatalog(
     viewLinks: List<ViewDocLink>,
     elementLinks: List<ElementAdrLink>
 );
+
+@derive(JsonCodec)
+public record DslValidationResult(
+    valid: Bool,
+    parseError: Option<String>,
+    workspaceName: String,
+    viewCount: Int,
+    violationCount: Int,
+    violations: List<InspectionViolation>
+);
+
+@derive(JsonCodec)
+public record InspectionSummaryCounts(
+    total: Int,
+    error: Int,
+    warning: Int,
+    info: Int
+);
+
+@derive(JsonCodec)
+public record WorkspaceInspectionResult(
+    valid: Bool,
+    parseError: Option<String>,
+    workspaceName: String,
+    summary: InspectionSummaryCounts,
+    violations: List<InspectionViolation>
+);
+
+@derive(JsonCodec)
+public record WorkspaceSummaryResult(
+    workspaceName: String,
+    workspaceDescription: String,
+    views: List<ViewSummary>,
+    viewLinks: List<ViewDocLink>,
+    elementLinks: List<ElementAdrLink>,
+    violationSummary: InspectionSummaryCounts
+);
+
+@derive(JsonCodec)
+public record SelectionContextRequest(
+    viewKey: String,
+    nodeIds: List<String>,
+    edgeIds: List<String>,
+    includeAdrContent: Option<Bool>
+);
+
+@derive(JsonCodec)
+public record SelectedNodeContext(
+    id: String,
+    modelElementId: String,
+    canonicalName: String,
+    name: String,
+    kind: String,
+    description: String,
+    technology: String,
+    tags: List<String>,
+    parentId: Option<String>,
+    drilldownViewKey: Option<String>
+);
+
+@derive(JsonCodec)
+public record SelectedEdgeContext(
+    id: String,
+    sourceId: String,
+    sourceName: String,
+    targetId: String,
+    targetName: String,
+    description: String,
+    technology: String
+);
+
+@derive(JsonCodec)
+public record NeighborRelation(
+    direction: String,
+    edgeId: String,
+    peerNodeId: String,
+    peerName: String,
+    peerKind: String,
+    anchorNodeId: String,
+    anchorName: String,
+    description: String,
+    technology: String
+);
+
+@derive(JsonCodec)
+public record DslExcerpt(
+    startLine: Int,
+    endLine: Int,
+    matchedTarget: String,
+    content: String
+);
+
+@derive(JsonCodec)
+public record LinkedDocContext(
+    path: String,
+    title: String,
+    category: String,
+    adrStatus: Option<String>,
+    matchReason: String,
+    content: Option<String>
+);
+
+@derive(JsonCodec)
+public record SelectionContextResult(
+    workspaceName: String,
+    viewKey: String,
+    viewTitle: String,
+    viewType: String,
+    selectedNodes: List<SelectedNodeContext>,
+    selectedEdges: List<SelectedEdgeContext>,
+    incomingRelations: List<NeighborRelation>,
+    outgoingRelations: List<NeighborRelation>,
+    dslExcerpts: List<DslExcerpt>,
+    linkedDocs: List<LinkedDocContext>,
+    violations: List<InspectionViolation>,
+    promptSummary: String
+);
+

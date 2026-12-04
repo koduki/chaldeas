@@ -1,14 +1,22 @@
 package chaldeas.server;
 
+import chaldeas.adapters.ConfinedFileBridge;
+import chaldeas.core.service.getSelectionContext$Fn;
+import chaldeas.core.service.getWorkspaceSummary$Fn;
+import chaldeas.core.service.inspectWorkspace$Fn;
 import chaldeas.core.service.loadDoc$Fn;
 import chaldeas.core.service.loadDocsCatalog$Fn;
 import chaldeas.core.service.loadWorkspace$Fn;
 import chaldeas.core.service.previewDsl$Fn;
 import chaldeas.core.service.resetLayout$Fn;
-import chaldeas.core.service.saveDoc$Fn;
-import chaldeas.core.service.saveDslAndPreview$Fn;
 import chaldeas.core.service.saveLayout$Fn;
+import chaldeas.core.service.saveUntrustedDoc$Fn;
+import chaldeas.core.service.saveUntrustedDsl$Fn;
+import chaldeas.core.service.validateDsl$Fn;
+import yame.runtime.UntrustedValue;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Optional;
@@ -39,7 +47,13 @@ public final class NgjCoreInvoker {
         this.repoRoot = normalizedRoot.toString();
         this.dslRelPath = dslRelPath;
         this.jsonRelPath = jsonRelPath;
-        this.dslAbsPath = normalizedRoot.resolve(dslRelPath).normalize().toString();
+        try {
+            Path resolvedDsl = ConfinedFileBridge.resolveConfined(this.repoRoot, this.dslRelPath);
+            ConfinedFileBridge.resolveConfined(this.repoRoot, this.jsonRelPath);
+            this.dslAbsPath = resolvedDsl.toString();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to resolve confined workspace paths", e);
+        }
     }
 
     public CoreResult loadWorkspace(Optional<String> requestedViewKey) {
@@ -48,13 +62,24 @@ public final class NgjCoreInvoker {
     }
 
     public CoreResult previewDsl(String dslContent, Optional<String> requestedViewKey) {
-        Object res = previewDsl$Fn.invoke(repoRoot, jsonRelPath, dslAbsPath, dslContent, normalizeOpt(requestedViewKey));
+        Object res = previewDsl$Fn.invoke(
+            repoRoot,
+            jsonRelPath,
+            dslAbsPath,
+            dslContent != null ? dslContent : "",
+            normalizeOpt(requestedViewKey)
+        );
         return CoreResult.fromNgjResult(res);
     }
 
     public CoreResult saveDslAndPreview(String dslContent, Optional<String> requestedViewKey) {
-        Object res = saveDslAndPreview$Fn.invoke(
-            repoRoot, dslRelPath, jsonRelPath, dslAbsPath, dslContent, normalizeOpt(requestedViewKey)
+        Object res = saveUntrustedDsl$Fn.invoke(
+            repoRoot,
+            dslRelPath,
+            jsonRelPath,
+            dslAbsPath,
+            UntrustedValue.of(dslContent != null ? dslContent : ""),
+            normalizeOpt(requestedViewKey)
         );
         return CoreResult.fromNgjResult(res);
     }
@@ -80,7 +105,49 @@ public final class NgjCoreInvoker {
     }
 
     public CoreResult saveDoc(String docRelPath, String content) {
-        Object res = saveDoc$Fn.invoke(repoRoot, docRelPath != null ? docRelPath : "", content != null ? content : "");
+        Object res = saveUntrustedDoc$Fn.invoke(
+            repoRoot,
+            UntrustedValue.of(docRelPath != null ? docRelPath : ""),
+            UntrustedValue.of(content != null ? content : "")
+        );
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult validateDsl(String dsl) {
+        Object res = validateDsl$Fn.invoke(
+            repoRoot,
+            jsonRelPath,
+            dslAbsPath,
+            UntrustedValue.of(dsl != null ? dsl : "")
+        );
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult inspectWorkspace(Optional<String> candidateDsl) {
+        Optional<UntrustedValue<String>> untrusted = candidateDsl == null
+            ? Optional.empty()
+            : candidateDsl.map(UntrustedValue::of);
+        Object res = inspectWorkspace$Fn.invoke(repoRoot, dslRelPath, jsonRelPath, dslAbsPath, untrusted);
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult getWorkspaceSummary() {
+        Object res = getWorkspaceSummary$Fn.invoke(repoRoot, dslRelPath, jsonRelPath, dslAbsPath);
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult getSelectionContext(String requestJson, Optional<String> candidateDsl) {
+        Optional<UntrustedValue<String>> untrusted = candidateDsl == null
+            ? Optional.empty()
+            : candidateDsl.map(UntrustedValue::of);
+        Object res = getSelectionContext$Fn.invoke(
+            repoRoot,
+            dslRelPath,
+            jsonRelPath,
+            dslAbsPath,
+            requestJson != null ? requestJson : "{}",
+            untrusted
+        );
         return CoreResult.fromNgjResult(res);
     }
 
