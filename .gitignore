@@ -19,3 +19,6 @@ web/dist/
 
 # Chaldeas local offline theme cache
 .chaldeas-cache/
+
+# Karakuri /ship local checkpoints
+.ship/

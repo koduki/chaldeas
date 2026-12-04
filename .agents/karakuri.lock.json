@@ -1,0 +1,100 @@
+{
+  "schema": 1,
+  "harness": "koduki/karakuri-harness",
+  "version": "0.1.0",
+  "sourceRef": "v0.1.0",
+  "files": {
+    ".agents/agents/oracle-test-author.md": {
+      "sha256": "6978253f6b82b597e13d1f598e182a0a3bfece90f65b2b20aaee03d1b06f12f0",
+      "mode": "0644"
+    },
+    ".agents/agents/ship-architect.md": {
+      "sha256": "ffd42ecf15e4f7ec3a70141d876d47330aff9e0e0822983a2b89e698dac24b14",
+      "mode": "0644"
+    },
+    ".agents/agents/ship-implementer.md": {
+      "sha256": "69a5973a7e2cfb4936120da7ecc0240e18c8d30b37e672cf459f3c2912845968",
+      "mode": "0644"
+    },
+    ".agents/agents/ship-recon.md": {
+      "sha256": "25b632675000ab22418c0030b2bf588d09ba02540fe928732e50e3ca7d1881c5",
+      "mode": "0644"
+    },
+    ".agents/agents/ship-reviewer.md": {
+      "sha256": "9ec8523b21e24a696cf528bd167aa1cf6514ed50c895bac297757cfa864b5a7a",
+      "mode": "0644"
+    },
+    ".agents/agents/ship-verifier.md": {
+      "sha256": "c624d7570e27750a38442b9a2c4bf653a05726ed8bf2414c8383da6b1bc40b9c",
+      "mode": "0644"
+    },
+    ".agents/hooks.json": {
+      "sha256": "209856f231d10f0f5c90bbe575fd371b2895e8615b0c3698597b9025c4b7338a",
+      "mode": "0644"
+    },
+    ".agents/skills/ship/SKILL.md": {
+      "sha256": "9ad12cd2e7ff7edafac04ffe92ce256bc021cfdcb93ec5163a66290cf5be4715",
+      "mode": "0644"
+    },
+    ".agents/skills/ship/scripts/check-staged-boundaries.mjs": {
+      "sha256": "152aabaa63ff070bb54aef8d3323f762aa1ef65248ab715060900c547567bfd4",
+      "mode": "0755"
+    },
+    ".agents/skills/ship/scripts/guard-boundaries.mjs": {
+      "sha256": "1c4d9be1d4340e8fefb3686a704fbae0802e32ba72ac6da23d9e81b9965a293d",
+      "mode": "0755"
+    },
+    ".agents/skills/ship/scripts/guard-commands.mjs": {
+      "sha256": "fb2e0ff4f4bafcba5cf0f7b552e05eb2d9e421cf07b80b597154c9fdeccae955",
+      "mode": "0755"
+    },
+    ".agents/skills/ship/scripts/run-codex-review.mjs": {
+      "sha256": "f84ba34432ee4a8eb66d053547c4980cb2981e1250bbb5c02dd573241411c929",
+      "mode": "0755"
+    },
+    ".agents/skills/ship/scripts/session-init.mjs": {
+      "sha256": "5d2c1472b40dad86f44ef0e9e5b26696e36ab840994390de4e0e7ee55060f555",
+      "mode": "0755"
+    },
+    ".agents/skills/ship/scripts/state.mjs": {
+      "sha256": "3fb9e743d750cf4e1be3e395fb71e3ebfb033af8d03c8eeede6aa2690e243b56",
+      "mode": "0755"
+    },
+    ".agents/skills/ship/scripts/stop-driver.mjs": {
+      "sha256": "866fe2c8d62192784091aec04706dc1742a67305ccade8d44a2932d92ea4fcaa",
+      "mode": "0755"
+    },
+    ".agents/skills/ship/scripts/wait-pr-gates.mjs": {
+      "sha256": "68d1a643bde7304de662563486ec804183a54b0761a418c57371d40d1e51ad0c",
+      "mode": "0755"
+    },
+    ".agents/skills/ship/workflows/build_and_verify.py": {
+      "sha256": "d8f486c670a9a5f8707ae3964b27218ce3acd8b7b5fd538632df1bd59cf63144",
+      "mode": "0644"
+    },
+    ".githooks/pre-commit": {
+      "sha256": "bdcae1ba9ff3738731621cb36950a4961b3b93e247de48e53ff3e45cfeb3776f",
+      "mode": "0755"
+    },
+    "scripts/guards/ci-log-compressor.mjs": {
+      "sha256": "e51dfe15e56497c0e4738ae78b1889ef27e77ea74faa774d1594474c20f3e7f7",
+      "mode": "0755"
+    },
+    "scripts/guards/core-guards.mjs": {
+      "sha256": "031cde506346b4a1ce9b2f001f24f0e923eeb609590c9ca89525e85482a3a85d",
+      "mode": "0644"
+    },
+    "scripts/guards/run-all-guards.mjs": {
+      "sha256": "24f9b92fb3e15ef0f4d6ea5b1a7491213dd41553769b33b1fd7e94e2766b5dd1",
+      "mode": "0755"
+    },
+    "scripts/guards/run-oracle-tests.mjs": {
+      "sha256": "863163fe44c8d86e74d6bd01ce9d065ceedda581ab6c1d58b49d9d8d26f4ed27",
+      "mode": "0755"
+    },
+    "scripts/install-git-hooks.sh": {
+      "sha256": "6ffb81faac3e97d6806338302b4cfb25e015ff36d617a97f27108d0524ab254c",
+      "mode": "0755"
+    }
+  }
+}
