@@ -5,8 +5,10 @@ import type {
   AppMode,
   DocDocument,
   DocsCatalog,
+  DslValidationResult,
   ExternalChangeNotification,
   Point,
+  SelectionContextResult,
   SessionInfo,
   VisualMode,
   WorkspaceState
@@ -14,6 +16,7 @@ import type {
 import { DslEditor } from './components/DslEditor';
 import { MarkdownLiveViewer } from './components/MarkdownLiveViewer';
 import { NavigationTree } from './components/NavigationTree';
+import { SelectionInspector } from './components/SelectionInspector';
 import { StudioCanvas } from './components/StudioCanvas';
 
 type ActiveTarget = { kind: 'view'; key: string } | { kind: 'doc'; path: string };
@@ -34,6 +37,16 @@ export function App() {
   const [workspaceState, setWorkspaceState] = useState<WorkspaceState | null>(null);
   const [activeViewKey, setActiveViewKey] = useState<string>('');
 
+  // Phase 3a: Multi-selection context & validation inspector state
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
+  const [selectionContext, setSelectionContext] = useState<SelectionContextResult | null>(null);
+  const [selectionLoading, setSelectionLoading] = useState<boolean>(false);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [validationResult, setValidationResult] = useState<DslValidationResult | null>(null);
+  const [validatingDsl, setValidatingDsl] = useState<boolean>(false);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+
   // Docs & ADR Portal state
   const [docsCatalog, setDocsCatalog] = useState<DocsCatalog | null>(null);
   const [activeDoc, setActiveDoc] = useState<DocDocument | null>(null);
@@ -47,7 +60,7 @@ export function App() {
   const [layoutStatus, setLayoutStatus] = useState<string>('');
   const [showInspections, setShowInspections] = useState<boolean>(false);
   const [externalNotice, setExternalNotice] = useState<ExternalChangeNotification | null>(null);
-  const [editorWidthPct, setEditorWidthPct] = useState<number>(38);
+  const [editorWidthPct, setEditorWidthPct] = useState<number>(36);
   const [isResizing, setIsResizing] = useState<boolean>(false);
 
   const clientRef = useRef<ChaldeasRpcClient | null>(null);
@@ -242,6 +255,10 @@ export function App() {
 
   const handleSwitchView = useCallback(
     (nextViewKey: string, nextVisualMode?: VisualMode) => {
+      if (nextViewKey !== activeViewKeyRef.current) {
+        setSelectedNodeIds([]);
+        setSelectedEdgeIds([]);
+      }
       setActiveViewKey(nextViewKey);
       setActiveTarget({ kind: 'view', key: nextViewKey });
       if (nextVisualMode) {
@@ -290,6 +307,85 @@ export function App() {
     },
     [loadDocByPath]
   );
+
+  const handleOpenInspectorDoc = useCallback(
+    (docPath: string) => {
+      setAppMode('portal');
+      void loadDocByPath(docPath, true);
+    },
+    [loadDocByPath]
+  );
+
+  const handleSelectionChange = useCallback(
+    (selection: { nodeIds: string[]; edgeIds: string[] }) => {
+      setSelectedNodeIds(selection.nodeIds);
+      setSelectedEdgeIds(selection.edgeIds);
+    },
+    []
+  );
+
+  const handleValidateDsl = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    setValidatingDsl(true);
+    try {
+      const result = await client.validateDsl(dslRef.current);
+      setValidationResult(result);
+    } catch (err) {
+      setValidationResult({
+        valid: false,
+        parseError: err instanceof Error ? err.message : String(err),
+        workspaceName: workspaceState?.workspaceName ?? '',
+        viewCount: 0,
+        violationCount: 0,
+        violations: []
+      });
+    } finally {
+      setValidatingDsl(false);
+    }
+  }, [workspaceState?.workspaceName]);
+
+  // Reset multi-selection whenever the active view changes
+  useEffect(() => {
+    setSelectedNodeIds([]);
+    setSelectedEdgeIds([]);
+  }, [activeViewKey]);
+
+  // Fetch AI selection context in Studio mode with stale-request cancellation
+  useEffect(() => {
+    if (appMode !== 'studio' || !inspectorOpen || !activeViewKey) {
+      return;
+    }
+    const client = clientRef.current;
+    if (!client) {
+      return;
+    }
+    let cancelled = false;
+    setSelectionLoading(true);
+    setSelectionError(null);
+    const candidateDsl = dslRef.current || undefined;
+
+    client
+      .getSelectionContext(activeViewKey, selectedNodeIds, selectedEdgeIds, false, candidateDsl)
+      .then((result) => {
+        if (cancelled) return;
+        setSelectionContext(result);
+        setSelectionError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setSelectionError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setSelectionLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [appMode, inspectorOpen, activeViewKey, selectedNodeIds, selectedEdgeIds, workspaceState]);
 
   const handlePersistLayout = useCallback(
     async (
@@ -483,6 +579,18 @@ export function App() {
           >
             Inspections ({violations.length})
           </button>
+
+          {appMode === 'studio' && (
+            <button
+              type="button"
+              className={`btn ${inspectorOpen ? 'btn-active-toggle' : ''}`}
+              onClick={() => setInspectorOpen((prev) => !prev)}
+              aria-pressed={inspectorOpen}
+              title="Toggle AI Context & Validation Inspector"
+            >
+              AI Context
+            </button>
+          )}
 
           {appMode === 'studio' && (
             <button
@@ -835,6 +943,7 @@ export function App() {
                     adrPathsByElement={adrPathsByElement}
                     onZoomIn={(nextKey) => handleSwitchView(nextKey)}
                     onOpenAdrs={handleOpenAdrPaths}
+                    onSelectionChange={handleSelectionChange}
                     onPersistLayout={(viewKey, pos, edgeList) =>
                       void handlePersistLayout(viewKey, pos, edgeList)
                     }
@@ -844,6 +953,22 @@ export function App() {
               </>
             )}
           </section>
+
+          {inspectorOpen && (
+            <SelectionInspector
+              viewKey={activeViewKey}
+              selectedNodeIds={selectedNodeIds}
+              selectedEdgeIds={selectedEdgeIds}
+              selectionContext={selectionContext}
+              loading={selectionLoading}
+              error={selectionError}
+              validationResult={validationResult}
+              validating={validatingDsl}
+              onValidateDsl={() => void handleValidateDsl()}
+              onOpenDoc={handleOpenInspectorDoc}
+              onClose={() => setInspectorOpen(false)}
+            />
+          )}
         </main>
       )}
     </div>

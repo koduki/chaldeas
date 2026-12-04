@@ -12,6 +12,7 @@ import {
   type Edge,
   type NodeMouseHandler,
   type OnNodeDrag,
+  type OnSelectionChangeFunc,
   type ReactFlowInstance
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -32,6 +33,7 @@ interface StudioCanvasProps {
   adrPathsByElement?: Map<string, string[]>;
   onZoomIn: (viewKey: string) => void;
   onOpenAdrs?: (paths: string[]) => void;
+  onSelectionChange?: (selection: { nodeIds: string[]; edgeIds: string[] }) => void;
   onPersistLayout?: (
     viewKey: string,
     nodes: Array<{ id: string; x: number; y: number }>,
@@ -139,6 +141,7 @@ export function StudioCanvas({
   adrPathsByElement,
   onZoomIn,
   onOpenAdrs,
+  onSelectionChange,
   onPersistLayout,
   onResetLayout
 }: StudioCanvasProps) {
@@ -147,6 +150,7 @@ export function StudioCanvas({
   const [guides, setGuides] = useState<GuideLines>({ vertical: [], horizontal: [] });
   const flowInstanceRef = useRef<ReactFlowInstance<StudioFlowNode, Edge> | null>(null);
   const lastViewKeyRef = useRef<string>('');
+  const lastSelectionKeyRef = useRef<string>('|');
   const snapDeltaRef = useRef<{ nodeId: string; dx: number; dy: number } | null>(null);
 
   const serializeEdgesPayload = useCallback((edgeList: Edge[]): Array<{ id: string; vertices: Point[] }> => {
@@ -277,11 +281,27 @@ export function StudioCanvas({
 
     if (graph && graph.key !== lastViewKeyRef.current) {
       lastViewKeyRef.current = graph.key;
+      lastSelectionKeyRef.current = '|';
       window.requestAnimationFrame(() => {
         flowInstanceRef.current?.fitView({ padding: compact ? 0.14 : 0.2, duration: 200 });
       });
     }
   }, [compact, graph, mappedEdges, mappedNodes, setEdges, setNodes]);
+
+  const handleSelectionChange: OnSelectionChangeFunc<StudioFlowNode, Edge> = useCallback(
+    ({ nodes: selectedNodes, edges: selectedEdges }) => {
+      if (!onSelectionChange) return;
+      const nodeIds = Array.from(new Set(selectedNodes.map((n) => n.id))).sort();
+      const edgeIds = Array.from(new Set(selectedEdges.map((e) => e.id))).sort();
+      const selectionKey = `${nodeIds.join(',')}|${edgeIds.join(',')}`;
+      if (selectionKey === lastSelectionKeyRef.current) {
+        return;
+      }
+      lastSelectionKeyRef.current = selectionKey;
+      onSelectionChange({ nodeIds, edgeIds });
+    },
+    [onSelectionChange]
+  );
 
   const handleNodeDoubleClick: NodeMouseHandler<StudioFlowNode> = useCallback(
     (_event, node) => {
@@ -584,6 +604,7 @@ export function StudioCanvas({
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
+        onSelectionChange={handleSelectionChange}
         onNodeDoubleClick={handleNodeDoubleClick}
         onNodeDrag={handleNodeDrag}
         onNodeDragStop={handleNodeDragStop}

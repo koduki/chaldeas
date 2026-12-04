@@ -1,0 +1,74 @@
+{
+  "slug": "phase3a-mcp-and-selection-context",
+  "oracleFiles": [
+    "core/src/test/java/chaldeas/oracle/Phase3aContextCoreOracleTest.java",
+    "server/src/test/java/chaldeas/oracle/Phase3aMcpServerOracleTest.java",
+    "tests/oracle/phase3a-mcp-context.oracle.test.cjs"
+  ],
+  "criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "CORE-CONTEXT-01",
+      "description": ":core YAME pure ContextEngine and WorkspaceService produce accurate 1-based bounded workspace.dsl excerpts, incoming/outgoing neighbor relations, hierarchical DSL ID -> ADR/spec links (with includeAdrContent toggle), relevant inspection violations, and deterministic promptSummary; unknown viewKey is rejected.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "CORE-IFC-VALIDATION-01",
+      "description": ":core YAME boundary validators (validateDslSyntax, validateDocPath, validateDocContent) accept Untrusted<String> and emit Result<Validated<String>, ValidationError>; saveUntrustedDsl rejects invalid/empty DSL without overwriting workspace.dsl and NEVER mutates workspace.json; saveUntrustedDoc rejects traversal/non-docs paths and blank/NUL content before FsWrite.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "MCP-STDIO-PROTOCOL-01",
+      "description": "Launching ChaldeasServer --repo <dir> --mcp-stdio performs official MCP JSON-RPC 2.0 handshake (initialize -> notifications/initialized -> tools/list -> tools/call) exposing exact 8 tools (validate_dsl, inspect_workspace, get_workspace_summary, get_selection_context, list_docs, read_doc, save_dsl, save_doc), with 100% pure JSON-RPC stdout (zero banners/log lines) and zero HTTP port binding.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "MCP-VALIDATE-AND-SAVE-01",
+      "description": "MCP validate_dsl and inspect_workspace never write to disk (returning valid: false with parseError on syntax error without isError); save_dsl rejects invalid DSL with isError: true leaving workspace.dsl untouched and writes valid DSL while preserving workspace.json byte-for-byte.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "MCP-CONFINEMENT-01",
+      "description": "MCP read_doc and save_doc enforce ConfinedFileBridge.resolveConfined (toRealPath) and docs/**/*.md boundaries, returning isError: true on ../ traversal, absolute paths, outside-docs paths, symlink escapes, and blank/NUL content without touching files.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-6",
+      "requirement": "SERVER-REST-WS-SECURITY-01",
+      "description": "HTTP POST /api/validate and POST /api/selection/context plus WS JSON-RPC dsl/validate and selection/context enforce LocalSecurityGuard (401 on missing/invalid X-Chaldeas-Token, 403 on bad Origin and raw java.net.Socket non-loopback Host) and return valid DTO responses.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-7",
+      "requirement": "WEB-INSPECTOR-01",
+      "description": "Web Studio lifts multi-selection (selectedNodeIds, selectedEdgeIds) from StudioCanvas with loop guard, renders collapsible right-pane SelectionInspector (DSL excerpts, linked ADRs, validation, Copy AI Context Prompt/JSON) with zero raw HTML sinks, and passes tsc + Vite production build.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-8",
+      "requirement": "BUILD-GUARDS-FATJAR-01",
+      "description": "All non-ignorable guards pass, host-adapters pins mcp-bom:2.1.0 + mcp-core + mcp-json-jackson2 (no mcp-json-jackson3), simplelogger.properties routes SLF4J to System.err, :server fatJar merges META-INF/services while excluding signature files, and ./gradlew check :server:fatJar passes.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    }
+  ]
+}

@@ -1,0 +1,1402 @@
+package chaldeas.core.context;
+
+import chaldeas.core.model.RawNode;
+import chaldeas.core.model.RawEdge;
+import chaldeas.core.model.RawView;
+import chaldeas.core.model.InspectionViolation;
+import chaldeas.core.model.RawWorkspaceSnapshot;
+import chaldeas.core.model.ViewSummary;
+import chaldeas.core.model.RawDocFile;
+import chaldeas.core.model.RawDocsSnapshot;
+import chaldeas.core.model.AdrMetadata;
+import chaldeas.core.model.DocSummary;
+import chaldeas.core.model.ViewDocLink;
+import chaldeas.core.model.ElementAdrLink;
+import chaldeas.core.model.DocsCatalog;
+import chaldeas.core.model.InspectionSummaryCounts;
+import chaldeas.core.model.WorkspaceSummaryResult;
+import chaldeas.core.model.SelectionContextRequest;
+import chaldeas.core.model.SelectedNodeContext;
+import chaldeas.core.model.SelectedEdgeContext;
+import chaldeas.core.model.NeighborRelation;
+import chaldeas.core.model.DslExcerpt;
+import chaldeas.core.model.LinkedDocContext;
+import chaldeas.core.model.SelectionContextResult;
+import chaldeas.core.layout.indexViews;
+import chaldeas.core.layout.indexNodes;
+import chaldeas.core.layout.buildViewSummaries;
+import chaldeas.core.layout.filterActionableViolations;
+import chaldeas.core.docs.sliceAfter;
+import chaldeas.core.docs.sliceRange;
+
+public record BraceDelta(
+    opens: Int,
+    closes: Int
+);
+
+public record ScopeFrame(
+    depth: Int,
+    id: String
+);
+
+public record DslDecl(
+    lineNo: Int,
+    endLineNo: Int,
+    shortId: String,
+    fullId: String,
+    name: String
+);
+
+public record DslScanIndex(
+    lines: List<String>,
+    decls: List<DslDecl>
+);
+
+public record LineInterval(
+    startLine: Int,
+    endLine: Int,
+    target: String
+);
+
+public record DocMatchEntry(
+    path: String,
+    matchReason: String
+);
+
+public fn minInt(a: Int, b: Int) -> Int effects() {
+    if (a <= b) {
+        return a;
+    } else {
+        return b;
+    }
+}
+
+public fn maxInt(a: Int, b: Int) -> Int effects() {
+    if (a >= b) {
+        return a;
+    } else {
+        return b;
+    }
+}
+
+public fn charAtStr(text: String, idx: Int) -> String effects() {
+    return sliceRange(text, idx, idx + 1);
+}
+
+public fn summarizeViolations(violations: List<InspectionViolation>) -> InspectionSummaryCounts effects() {
+    var errorCount: Int = 0;
+    var warningCount: Int = 0;
+    var infoCount: Int = 0;
+    var idx: Int = 0;
+    val total: Int = violations.length();
+    while (idx < total) {
+        match (violations.get(idx)) {
+            case Some(v) => {
+                val sev = v.severity.trim().toUpperCase();
+                if (sev == "ERROR") {
+                    errorCount = errorCount + 1;
+                } else if (sev == "WARNING" || sev == "WARN") {
+                    warningCount = warningCount + 1;
+                } else {
+                    infoCount = infoCount + 1;
+                };
+            },
+            case None() => { }
+        };
+        idx = idx + 1;
+    };
+    val sum: Int = errorCount + warningCount + infoCount;
+    return InspectionSummaryCounts(sum, errorCount, warningCount, infoCount);
+}
+
+public fn buildWorkspaceSummary(
+    snapshot: RawWorkspaceSnapshot,
+    catalog: DocsCatalog
+) -> WorkspaceSummaryResult effects() {
+    val views = buildViewSummaries(snapshot.views);
+    val actionable = filterActionableViolations(snapshot.violations);
+    val summary = summarizeViolations(actionable);
+    return WorkspaceSummaryResult(
+        snapshot.workspaceName,
+        snapshot.workspaceDescription,
+        views,
+        catalog.viewLinks,
+        catalog.elementLinks,
+        summary
+    );
+}
+
+public fn stripLineComment(line: String) -> String effects() {
+    val len: Int = line.length();
+    var idx: Int = 0;
+    var inQuote: Bool = false;
+    var escaped: Bool = false;
+    while (idx < len) {
+        val ch = charAtStr(line, idx);
+        if (inQuote) {
+            if (escaped) {
+                escaped = false;
+            } else if (ch == "\\") {
+                escaped = true;
+            } else if (ch == "\"") {
+                inQuote = false;
+            };
+        } else {
+            if (ch == "#") {
+                return sliceRange(line, 0, idx);
+            };
+            if (ch == "/" && idx + 1 < len && charAtStr(line, idx + 1) == "/") {
+                return sliceRange(line, 0, idx);
+            };
+            if (ch == "\"") {
+                inQuote = true;
+            };
+        };
+        idx = idx + 1;
+    };
+    return line;
+}
+
+public fn countBracesOutsideQuotes(code: String) -> BraceDelta effects() {
+    val len: Int = code.length();
+    var idx: Int = 0;
+    var inQuote: Bool = false;
+    var escaped: Bool = false;
+    var opens: Int = 0;
+    var closes: Int = 0;
+    while (idx < len) {
+        val ch = charAtStr(code, idx);
+        if (inQuote) {
+            if (escaped) {
+                escaped = false;
+            } else if (ch == "\\") {
+                escaped = true;
+            } else if (ch == "\"") {
+                inQuote = false;
+            };
+        } else {
+            if (ch == "\"") {
+                inQuote = true;
+            } else if (ch == "{") {
+                opens = opens + 1;
+            } else if (ch == "}") {
+                closes = closes + 1;
+            };
+        };
+        idx = idx + 1;
+    };
+    return BraceDelta(opens, closes);
+}
+
+public fn findBlockEndLine(lines: List<String>, startIdx0: Int) -> Int effects() {
+    val total: Int = lines.length();
+    if (startIdx0 < 0 || startIdx0 >= total) {
+        return startIdx0 + 1;
+    };
+    val firstRaw: String = match (lines.get(startIdx0)) {
+        case Some(l) => { l },
+        case None() => { "" }
+    };
+    val firstDelta = countBracesOutsideQuotes(stripLineComment(firstRaw));
+    var balance: Int = firstDelta.opens - firstDelta.closes;
+    if (balance <= 0) {
+        return startIdx0 + 1;
+    };
+    var idx: Int = startIdx0 + 1;
+    while (idx < total) {
+        val rawLine: String = match (lines.get(idx)) {
+            case Some(l) => { l },
+            case None() => { "" }
+        };
+        val delta = countBracesOutsideQuotes(stripLineComment(rawLine));
+        balance = balance + delta.opens - delta.closes;
+        if (balance <= 0) {
+            return idx + 1;
+        };
+        idx = idx + 1;
+    };
+    return total;
+}
+
+public fn findAssignmentEqIndex(code: String) -> Option<Int> effects() {
+    val len: Int = code.length();
+    var idx: Int = 0;
+    while (idx < len) {
+        val ch = charAtStr(code, idx);
+        if (ch == "\"" || ch == "{") {
+            return None();
+        };
+        if (ch == "=") {
+            return Some(idx);
+        };
+        idx = idx + 1;
+    };
+    return None();
+}
+
+public fn isValidSimpleId(candidate: String) -> Bool effects() {
+    if (candidate.isEmpty()) {
+        return false;
+    };
+    if (candidate.contains(" ") || candidate.contains("\t") || candidate.contains("\"")) {
+        return false;
+    };
+    if (candidate.contains("{") || candidate.contains("}") || candidate.contains("->")) {
+        return false;
+    };
+    if (candidate.contains(".") || candidate.contains(":")) {
+        return false;
+    };
+    return true;
+}
+
+public fn extractFirstWord(text: String) -> String effects() {
+    val trimmed = text.trim();
+    val len: Int = trimmed.length();
+    var idx: Int = 0;
+    while (idx < len) {
+        val ch = charAtStr(trimmed, idx);
+        if (ch == " " || ch == "\t" || ch == "\"" || ch == "{") {
+            return sliceRange(trimmed, 0, idx);
+        };
+        idx = idx + 1;
+    };
+    return trimmed;
+}
+
+public fn extractLastWord(text: String) -> String effects() {
+    val trimmed = text.trim();
+    val len: Int = trimmed.length();
+    var idx: Int = len - 1;
+    while (idx >= 0) {
+        val ch = charAtStr(trimmed, idx);
+        if (ch == " " || ch == "\t" || ch == "\"" || ch == "{" || ch == "}") {
+            return sliceAfter(trimmed, idx + 1);
+        };
+        idx = idx - 1;
+    };
+    return trimmed;
+}
+
+public fn isElementKeyword(keyword: String) -> Bool effects() {
+    val k = keyword.toLowerCase();
+    return k == "person"
+        || k == "softwaresystem"
+        || k == "container"
+        || k == "component"
+        || k == "deploymentenvironment"
+        || k == "deploymentnode"
+        || k == "infrastructurenode"
+        || k == "containerinstance"
+        || k == "softwaresysteminstance"
+        || k == "element";
+}
+
+public fn extractFirstQuotedString(text: String) -> String effects() {
+    val len: Int = text.length();
+    var startPos: Int = -1;
+    var idx: Int = 0;
+    while (idx < len) {
+        if (charAtStr(text, idx) == "\"") {
+            startPos = idx + 1;
+            idx = len;
+        } else {
+            idx = idx + 1;
+        };
+    };
+    if (startPos < 0 || startPos >= len) {
+        return "";
+    };
+    var cursor: Int = startPos;
+    var escaped: Bool = false;
+    while (cursor < len) {
+        val ch = charAtStr(text, cursor);
+        if (escaped) {
+            escaped = false;
+        } else if (ch == "\\") {
+            escaped = true;
+        } else if (ch == "\"") {
+            return sliceRange(text, startPos, cursor);
+        };
+        cursor = cursor + 1;
+    };
+    return "";
+}
+
+public fn buildFullScopeId(stack: List<ScopeFrame>, shortId: String) -> String effects() {
+    var parts: List<String> = Nil();
+    var idx: Int = 0;
+    val total: Int = stack.length();
+    while (idx < total) {
+        parts = match (stack.get(idx)) {
+            case Some(frame) => { parts.append(frame.id) },
+            case None() => { parts }
+        };
+        idx = idx + 1;
+    };
+    parts = parts.append(shortId);
+    return String.join(".", parts);
+}
+
+public fn pruneScopeStack(stack: List<ScopeFrame>, maxDepth: Int) -> List<ScopeFrame> effects() {
+    var kept: List<ScopeFrame> = Nil();
+    var idx: Int = 0;
+    val total: Int = stack.length();
+    while (idx < total) {
+        kept = match (stack.get(idx)) {
+            case Some(frame) => {
+                if (frame.depth <= maxDepth) { kept.append(frame) } else { kept }
+            },
+            case None() => { kept }
+        };
+        idx = idx + 1;
+    };
+    return kept;
+}
+
+public fn scanDslIndex(dslContent: String) -> DslScanIndex effects() {
+    val normalized = dslContent.replace("\r\n", "\n");
+    val lines = normalized.split("\n");
+    val total: Int = lines.length();
+    var decls: List<DslDecl> = Nil();
+    var stack: List<ScopeFrame> = Nil();
+    var depth: Int = 0;
+    var idx: Int = 0;
+
+    while (idx < total) {
+        val rawLine: String = match (lines.get(idx)) {
+            case Some(l) => { l },
+            case None() => { "" }
+        };
+        val code = stripLineComment(rawLine);
+        val delta = countBracesOutsideQuotes(code);
+        val netOpen: Int = delta.opens - delta.closes;
+        val nextDepthRaw: Int = depth + netOpen;
+        val nextDepth: Int = if (nextDepthRaw < 0) { 0 } else { nextDepthRaw };
+
+        var matchedShortId: Option<String> = None();
+        match (findAssignmentEqIndex(code)) {
+            case Some(eqIdx) => {
+                val lhs = sliceRange(code, 0, eqIdx).trim();
+                val rhs = sliceAfter(code, eqIdx + 1).trim();
+                val kw = extractFirstWord(rhs);
+                if (isValidSimpleId(lhs) && isElementKeyword(kw)) {
+                    val elemName = extractFirstQuotedString(rhs);
+                    val fullId = buildFullScopeId(stack, lhs);
+                    val endLine = findBlockEndLine(lines, idx);
+                    decls = decls.append(DslDecl(idx + 1, endLine, lhs, fullId, elemName));
+                    matchedShortId = Some(lhs);
+                };
+            },
+            case None() => { }
+        };
+
+        if (netOpen > 0) {
+            stack = match (matchedShortId) {
+                case Some(sid) => { stack.append(ScopeFrame(nextDepth, sid)) },
+                case None() => { stack }
+            };
+        } else if (nextDepth < depth) {
+            stack = pruneScopeStack(stack, nextDepth);
+        };
+
+        depth = nextDepth;
+        idx = idx + 1;
+    };
+
+    return DslScanIndex(lines, decls);
+}
+
+public fn normalizeStringList(items: List<String>) -> List<String> effects() {
+    var out: List<String> = Nil();
+    var idx: Int = 0;
+    val total: Int = items.length();
+    while (idx < total) {
+        val s: String = match (items.get(idx)) {
+            case Some(v) => { v.trim() },
+            case None() => { "" }
+        };
+        if (!s.isEmpty() && !out.contains(s)) {
+            out = out.append(s);
+        };
+        idx = idx + 1;
+    };
+    return out;
+}
+
+public fn addUniqueString(items: List<String>, value: String) -> List<String> effects() {
+    val trimmed = value.trim();
+    if (trimmed.isEmpty() || items.contains(trimmed)) {
+        return items;
+    };
+    return items.append(trimmed);
+}
+
+public fn addUniqueLowerString(items: List<String>, value: String) -> List<String> effects() {
+    val lower = value.trim().toLowerCase();
+    if (lower.isEmpty() || items.contains(lower)) {
+        return items;
+    };
+    return items.append(lower);
+}
+
+public fn findDeclsForNodeName(decls: List<DslDecl>, nodeName: String) -> List<DslDecl> effects() {
+    var matched: List<DslDecl> = Nil();
+    if (nodeName.isEmpty()) {
+        return matched;
+    };
+    var idx: Int = 0;
+    val total: Int = decls.length();
+    while (idx < total) {
+        matched = match (decls.get(idx)) {
+            case Some(d) => {
+                if (d.name == nodeName) { matched.append(d) } else { matched }
+            },
+            case None() => { matched }
+        };
+        idx = idx + 1;
+    };
+    return matched;
+}
+
+public fn tokenMatchesAnyId(token: String, ids: List<String>) -> Bool effects() {
+    if (token.isEmpty()) {
+        return false;
+    };
+    var idx: Int = 0;
+    val total: Int = ids.length();
+    while (idx < total) {
+        val candidate: String = match (ids.get(idx)) {
+            case Some(v) => { v },
+            case None() => { "" }
+        };
+        if (!candidate.isEmpty()) {
+            if (token == candidate || token.endsWith("." + candidate) || candidate.endsWith("." + token)) {
+                return true;
+            };
+        };
+        idx = idx + 1;
+    };
+    return false;
+}
+
+public fn sortIntervals(intervals: List<LineInterval>) -> List<LineInterval> effects() {
+    var remaining: List<LineInterval> = intervals;
+    var sorted: List<LineInterval> = Nil();
+    while (!remaining.isEmpty()) {
+        var bestIdx: Int = 0;
+        var bestStart: Int = 2147483647;
+        var bestEnd: Int = 2147483647;
+        var idx: Int = 0;
+        val total: Int = remaining.length();
+        while (idx < total) {
+            match (remaining.get(idx)) {
+                case Some(iv) => {
+                    if (iv.startLine < bestStart || (iv.startLine == bestStart && iv.endLine < bestEnd)) {
+                        bestIdx = idx;
+                        bestStart = iv.startLine;
+                        bestEnd = iv.endLine;
+                    };
+                },
+                case None() => { }
+            };
+            idx = idx + 1;
+        };
+        sorted = match (remaining.get(bestIdx)) {
+            case Some(iv) => { sorted.append(iv) },
+            case None() => { sorted }
+        };
+        var nextRemaining: List<LineInterval> = Nil();
+        var rIdx: Int = 0;
+        while (rIdx < total) {
+            if (rIdx != bestIdx) {
+                nextRemaining = match (remaining.get(rIdx)) {
+                    case Some(iv) => { nextRemaining.append(iv) },
+                    case None() => { nextRemaining }
+                };
+            };
+            rIdx = rIdx + 1;
+        };
+        remaining = nextRemaining;
+    };
+    return sorted;
+}
+
+public fn mergeIntervals(intervals: List<LineInterval>) -> List<LineInterval> effects() {
+    val sorted = sortIntervals(intervals);
+    var merged: List<LineInterval> = Nil();
+    var idx: Int = 0;
+    val total: Int = sorted.length();
+    var hasCurrent: Bool = false;
+    var curStart: Int = 1;
+    var curEnd: Int = 1;
+    var curTarget: String = "";
+
+    while (idx < total) {
+        match (sorted.get(idx)) {
+            case Some(iv) => {
+                if (!hasCurrent) {
+                    hasCurrent = true;
+                    curStart = iv.startLine;
+                    curEnd = iv.endLine;
+                    curTarget = iv.target;
+                } else if (iv.startLine <= curEnd + 1) {
+                    curEnd = maxInt(curEnd, iv.endLine);
+                    if (!iv.target.isEmpty() && !curTarget.contains(iv.target)) {
+                        curTarget = if (curTarget.isEmpty()) { iv.target } else { curTarget + ", " + iv.target };
+                    };
+                } else {
+                    merged = merged.append(LineInterval(curStart, curEnd, curTarget));
+                    curStart = iv.startLine;
+                    curEnd = iv.endLine;
+                    curTarget = iv.target;
+                };
+            },
+            case None() => { }
+        };
+        idx = idx + 1;
+    };
+
+    if (hasCurrent) {
+        merged = merged.append(LineInterval(curStart, curEnd, curTarget));
+    };
+    return merged;
+}
+
+public fn materializeBoundedExcerpts(
+    lines: List<String>,
+    intervals: List<LineInterval>
+) -> List<DslExcerpt> effects() {
+    val totalLines: Int = lines.length();
+    if (totalLines <= 0) {
+        return Nil();
+    };
+    val merged = mergeIntervals(intervals);
+    val maxTotalLines: Int = 120;
+    val maxTotalChars: Int = 4000;
+    var usedLines: Int = 0;
+    var usedChars: Int = 0;
+    var out: List<DslExcerpt> = Nil();
+
+    var idx: Int = 0;
+    val count: Int = merged.length();
+    while (idx < count && usedLines < maxTotalLines && usedChars < maxTotalChars) {
+        match (merged.get(idx)) {
+            case Some(iv) => {
+                val clampedStart: Int = maxInt(1, minInt(iv.startLine, totalLines));
+                val clampedEnd: Int = maxInt(clampedStart, minInt(iv.endLine, totalLines));
+                var sliceLines: List<String> = Nil();
+                var lineNum: Int = clampedStart;
+                var actualEnd: Int = clampedStart - 1;
+                var stopNow: Bool = false;
+
+                while (lineNum <= clampedEnd && !stopNow) {
+                    val lineText: String = match (lines.get(lineNum - 1)) {
+                        case Some(s) => { s },
+                        case None() => { "" }
+                    };
+                    val extraChars: Int = if (sliceLines.isEmpty()) { lineText.length() } else { lineText.length() + 1 };
+                    if (usedLines + 1 > maxTotalLines || usedChars + extraChars > maxTotalChars) {
+                        stopNow = true;
+                    } else {
+                        sliceLines = sliceLines.append(lineText);
+                        usedLines = usedLines + 1;
+                        usedChars = usedChars + extraChars;
+                        actualEnd = lineNum;
+                        lineNum = lineNum + 1;
+                    };
+                };
+
+                if (actualEnd >= clampedStart) {
+                    val content = String.join("\n", sliceLines);
+                    out = out.append(DslExcerpt(clampedStart, actualEnd, iv.target, content));
+                };
+            },
+            case None() => { }
+        };
+        idx = idx + 1;
+    };
+
+    return out;
+}
+
+public fn extractDslExcerpts(
+    scanIndex: DslScanIndex,
+    selectedRawNodes: List<RawNode>,
+    selectedNodeDslIds: List<String>,
+    selectedEdges: List<SelectedEdgeContext>,
+    targetView: RawView
+) -> List<DslExcerpt> effects() {
+    val lines = scanIndex.lines;
+    val decls = scanIndex.decls;
+    val totalLines: Int = lines.length();
+    if (totalLines <= 0) {
+        return Nil();
+    };
+
+    var intervals: List<LineInterval> = Nil();
+
+    // 1. Match selected node definitions
+    var nIdx: Int = 0;
+    val nTotal: Int = selectedRawNodes.length();
+    while (nIdx < nTotal) {
+        match (selectedRawNodes.get(nIdx)) {
+            case Some(node) => {
+                val matchedDecls = findDeclsForNodeName(decls, node.name);
+                if (!matchedDecls.isEmpty()) {
+                    var dIdx: Int = 0;
+                    val dTotal: Int = matchedDecls.length();
+                    while (dIdx < dTotal) {
+                        match (matchedDecls.get(dIdx)) {
+                            case Some(decl) => {
+                                if (decl.endLineNo > decl.lineNo) {
+                                    val cappedEnd = minInt(decl.endLineNo, decl.lineNo + 29);
+                                    intervals = intervals.append(LineInterval(decl.lineNo, cappedEnd, node.name));
+                                } else {
+                                    val sLine = maxInt(1, decl.lineNo - 1);
+                                    val eLine = minInt(totalLines, decl.lineNo + 1);
+                                    intervals = intervals.append(LineInterval(sLine, eLine, node.name));
+                                };
+                            },
+                            case None() => { }
+                        };
+                        dIdx = dIdx + 1;
+                    };
+                } else if (!node.name.isEmpty()) {
+                    val quotedName = "\"" + node.name + "\"";
+                    var lIdx: Int = 0;
+                    while (lIdx < totalLines) {
+                        val lineText: String = match (lines.get(lIdx)) {
+                            case Some(l) => { l },
+                            case None() => { "" }
+                        };
+                        if (stripLineComment(lineText).contains(quotedName)) {
+                            val blockEnd = findBlockEndLine(lines, lIdx);
+                            if (blockEnd > lIdx + 1) {
+                                val cappedEnd = minInt(blockEnd, lIdx + 30);
+                                intervals = intervals.append(LineInterval(lIdx + 1, cappedEnd, node.name));
+                            } else {
+                                intervals = intervals.append(LineInterval(maxInt(1, lIdx), minInt(totalLines, lIdx + 2), node.name));
+                            };
+                        };
+                        lIdx = lIdx + 1;
+                    };
+                };
+            },
+            case None() => { }
+        };
+        nIdx = nIdx + 1;
+    };
+
+    // 2. Match relationship lines referencing selected node identifiers or selected edges
+    if (!selectedNodeDslIds.isEmpty() || !selectedEdges.isEmpty()) {
+        var lIdx: Int = 0;
+        while (lIdx < totalLines) {
+            val rawLine: String = match (lines.get(lIdx)) {
+                case Some(l) => { l },
+                case None() => { "" }
+            };
+            val code = stripLineComment(rawLine);
+            match (code.indexOf("->")) {
+                case Some(arrowPos) => {
+                    val srcTok = extractLastWord(sliceRange(code, 0, arrowPos));
+                    val dstTok = extractFirstWord(sliceAfter(code, arrowPos + 2));
+                    var matchedRel: Bool = false;
+                    var relTarget: String = "";
+
+                    if (!selectedNodeDslIds.isEmpty()) {
+                        if (tokenMatchesAnyId(srcTok, selectedNodeDslIds) || tokenMatchesAnyId(dstTok, selectedNodeDslIds)) {
+                            matchedRel = true;
+                            relTarget = srcTok + " -> " + dstTok;
+                        };
+                    };
+
+                    if (!matchedRel && !selectedEdges.isEmpty()) {
+                        var eIdx: Int = 0;
+                        val eTotal: Int = selectedEdges.length();
+                        while (eIdx < eTotal && !matchedRel) {
+                            match (selectedEdges.get(eIdx)) {
+                                case Some(edge) => {
+                                    val srcDecls = findDeclsForNodeName(decls, edge.sourceName);
+                                    val dstDecls = findDeclsForNodeName(decls, edge.targetName);
+                                    var srcIds: List<String> = Nil();
+                                    var sdIdx: Int = 0;
+                                    while (sdIdx < srcDecls.length()) {
+                                        match (srcDecls.get(sdIdx)) {
+                                            case Some(d) => {
+                                                srcIds = addUniqueString(addUniqueString(srcIds, d.shortId), d.fullId);
+                                            },
+                                            case None() => { }
+                                        };
+                                        sdIdx = sdIdx + 1;
+                                    };
+                                    var dstIds: List<String> = Nil();
+                                    var ddIdx: Int = 0;
+                                    while (ddIdx < dstDecls.length()) {
+                                        match (dstDecls.get(ddIdx)) {
+                                            case Some(d) => {
+                                                dstIds = addUniqueString(addUniqueString(dstIds, d.shortId), d.fullId);
+                                            },
+                                            case None() => { }
+                                        };
+                                        ddIdx = ddIdx + 1;
+                                    };
+                                    val endpointsMatch: Bool = tokenMatchesAnyId(srcTok, srcIds) && tokenMatchesAnyId(dstTok, dstIds);
+                                    val descMatch: Bool = !edge.description.isEmpty() && code.contains("\"" + edge.description + "\"");
+                                    if (endpointsMatch || descMatch) {
+                                        matchedRel = true;
+                                        relTarget = edge.sourceName + " -> " + edge.targetName;
+                                    };
+                                },
+                                case None() => { }
+                            };
+                            eIdx = eIdx + 1;
+                        };
+                    };
+
+                    if (matchedRel) {
+                        intervals = intervals.append(LineInterval(lIdx + 1, lIdx + 1, relTarget));
+                    };
+                },
+                case None() => { }
+            };
+            lIdx = lIdx + 1;
+        };
+    };
+
+    // 3. Fallback to view block when selection is empty or yielded no element/edge excerpts
+    if (intervals.isEmpty()) {
+        val quotedViewKey = "\"" + targetView.key + "\"";
+        var lIdx: Int = 0;
+        while (lIdx < totalLines) {
+            val rawLine: String = match (lines.get(lIdx)) {
+                case Some(l) => { l },
+                case None() => { "" }
+            };
+            if (stripLineComment(rawLine).contains(quotedViewKey)) {
+                val blockEnd = findBlockEndLine(lines, lIdx);
+                if (blockEnd > lIdx + 1) {
+                    val cappedEnd = minInt(blockEnd, lIdx + 29);
+                    intervals = intervals.append(LineInterval(lIdx + 1, cappedEnd, targetView.key));
+                } else {
+                    intervals = intervals.append(LineInterval(maxInt(1, lIdx), minInt(totalLines, lIdx + 2), targetView.key));
+                };
+            };
+            lIdx = lIdx + 1;
+        };
+    };
+
+    if (intervals.isEmpty()) {
+        intervals = intervals.append(LineInterval(1, minInt(totalLines, 20), targetView.key));
+    };
+
+    return materializeBoundedExcerpts(lines, intervals);
+}
+
+public fn indexDocSummaries(catalog: DocsCatalog) -> Map<String, DocSummary> effects() {
+    var acc: Map<String, DocSummary> = Map.empty();
+    val allLists: List<DocSummary> = catalog.adrs.concat(catalog.specs).concat(catalog.overviewDocs);
+    var idx: Int = 0;
+    val total: Int = allLists.length();
+    while (idx < total) {
+        acc = match (allLists.get(idx)) {
+            case Some(s) => { acc.put(s.path, s) },
+            case None() => { acc }
+        };
+        idx = idx + 1;
+    };
+    return acc;
+}
+
+public fn indexRawDocContent(rawDocs: RawDocsSnapshot) -> Map<String, String> effects() {
+    var acc: Map<String, String> = Map.empty();
+    var idx: Int = 0;
+    val total: Int = rawDocs.files.length();
+    while (idx < total) {
+        acc = match (rawDocs.files.get(idx)) {
+            case Some(f) => { acc.put(f.path, f.content) },
+            case None() => { acc }
+        };
+        idx = idx + 1;
+    };
+    return acc;
+}
+
+public fn resolveLinkedDocs(
+    catalog: DocsCatalog,
+    rawDocs: RawDocsSnapshot,
+    targetViewKey: String,
+    elementKeysLower: List<String>,
+    includeContent: Bool
+) -> List<LinkedDocContext> effects() {
+    val summaryByPath = indexDocSummaries(catalog);
+    val contentByPath = indexRawDocContent(rawDocs);
+    var seenPaths: List<String> = Nil();
+    var matches: List<DocMatchEntry> = Nil();
+
+    // 1. Element ADR links (case-insensitive against node IDs, names, short & hierarchical DSL IDs)
+    if (!elementKeysLower.isEmpty()) {
+        var elIdx: Int = 0;
+        val elTotal: Int = catalog.elementLinks.length();
+        while (elIdx < elTotal) {
+            match (catalog.elementLinks.get(elIdx)) {
+                case Some(elLink) => {
+                    val keyLower = elLink.elementKey.trim().toLowerCase();
+                    if (!keyLower.isEmpty() && elementKeysLower.contains(keyLower)) {
+                        var pIdx: Int = 0;
+                        val pTotal: Int = elLink.adrPaths.length();
+                        while (pIdx < pTotal) {
+                            match (elLink.adrPaths.get(pIdx)) {
+                                case Some(docPath) => {
+                                    if (!seenPaths.contains(docPath)) {
+                                        seenPaths = seenPaths.append(docPath);
+                                        matches = matches.append(DocMatchEntry(docPath, "elementLink:" + elLink.elementKey));
+                                    };
+                                },
+                                case None() => { }
+                            };
+                            pIdx = pIdx + 1;
+                        };
+                    };
+                },
+                case None() => { }
+            };
+            elIdx = elIdx + 1;
+        };
+    };
+
+    // 2. View ADR & Spec links for active viewKey
+    var vlIdx: Int = 0;
+    val vlTotal: Int = catalog.viewLinks.length();
+    while (vlIdx < vlTotal) {
+        match (catalog.viewLinks.get(vlIdx)) {
+            case Some(vl) => {
+                if (vl.viewKey == targetViewKey) {
+                    var aIdx: Int = 0;
+                    val aTotal: Int = vl.adrPaths.length();
+                    while (aIdx < aTotal) {
+                        match (vl.adrPaths.get(aIdx)) {
+                            case Some(docPath) => {
+                                if (!seenPaths.contains(docPath)) {
+                                    seenPaths = seenPaths.append(docPath);
+                                    matches = matches.append(DocMatchEntry(docPath, "viewAdrLink:" + targetViewKey));
+                                };
+                            },
+                            case None() => { }
+                        };
+                        aIdx = aIdx + 1;
+                    };
+                    var dIdx: Int = 0;
+                    val dTotal: Int = vl.docPaths.length();
+                    while (dIdx < dTotal) {
+                        match (vl.docPaths.get(dIdx)) {
+                            case Some(docPath) => {
+                                if (!seenPaths.contains(docPath)) {
+                                    seenPaths = seenPaths.append(docPath);
+                                    matches = matches.append(DocMatchEntry(docPath, "viewDocLink:" + targetViewKey));
+                                };
+                            },
+                            case None() => { }
+                        };
+                        dIdx = dIdx + 1;
+                    };
+                };
+            },
+            case None() => { }
+        };
+        vlIdx = vlIdx + 1;
+    };
+
+    // 3. Materialize LinkedDocContext entries
+    var linked: List<LinkedDocContext> = Nil();
+    var mIdx: Int = 0;
+    val mTotal: Int = matches.length();
+    while (mIdx < mTotal) {
+        linked = match (matches.get(mIdx)) {
+            case Some(entry) => {
+                val docTitle: String = match (summaryByPath.get(entry.path)) {
+                    case Some(s) => { s.title },
+                    case None() => { entry.path }
+                };
+                val docCategory: String = match (summaryByPath.get(entry.path)) {
+                    case Some(s) => { s.category },
+                    case None() => { "overview" }
+                };
+                val adrStatusOpt: Option<String> = match (summaryByPath.get(entry.path)) {
+                    case Some(s) => {
+                        match (s.adr) {
+                            case Some(meta) => { Some(meta.status) },
+                            case None() => { None() }
+                        }
+                    },
+                    case None() => { None() }
+                };
+                val contentOpt: Option<String> = if (includeContent) {
+                    contentByPath.get(entry.path)
+                } else {
+                    None()
+                };
+                linked.append(LinkedDocContext(
+                    entry.path,
+                    docTitle,
+                    docCategory,
+                    adrStatusOpt,
+                    entry.matchReason,
+                    contentOpt
+                ))
+            },
+            case None() => { linked }
+        };
+        mIdx = mIdx + 1;
+    };
+
+    return linked;
+}
+
+public fn filterRelevantViolations(
+    allViolations: List<InspectionViolation>,
+    selectedNodes: List<SelectedNodeContext>,
+    selectedEdges: List<SelectedEdgeContext>,
+    targetView: RawView
+) -> List<InspectionViolation> effects() {
+    val actionable = filterActionableViolations(allViolations);
+    if (selectedNodes.isEmpty() && selectedEdges.isEmpty()) {
+        return actionable;
+    };
+
+    var needles: List<String> = Nil();
+    var nIdx: Int = 0;
+    while (nIdx < selectedNodes.length()) {
+        match (selectedNodes.get(nIdx)) {
+            case Some(n) => {
+                needles = addUniqueLowerString(needles, n.name);
+                needles = addUniqueLowerString(needles, n.canonicalName);
+            },
+            case None() => { }
+        };
+        nIdx = nIdx + 1;
+    };
+    var eIdx: Int = 0;
+    while (eIdx < selectedEdges.length()) {
+        match (selectedEdges.get(eIdx)) {
+            case Some(e) => {
+                needles = addUniqueLowerString(needles, e.sourceName);
+                needles = addUniqueLowerString(needles, e.targetName);
+                needles = addUniqueLowerString(needles, e.description);
+            },
+            case None() => { }
+        };
+        eIdx = eIdx + 1;
+    };
+    needles = addUniqueLowerString(needles, targetView.key);
+    needles = addUniqueLowerString(needles, targetView.title);
+
+    var relevant: List<InspectionViolation> = Nil();
+    var vIdx: Int = 0;
+    val vTotal: Int = actionable.length();
+    while (vIdx < vTotal) {
+        match (actionable.get(vIdx)) {
+            case Some(v) => {
+                val haystack = (v.message + " " + v.type).toLowerCase();
+                var hit: Bool = false;
+                var kIdx: Int = 0;
+                val kTotal: Int = needles.length();
+                while (kIdx < kTotal && !hit) {
+                    val needle: String = match (needles.get(kIdx)) {
+                        case Some(nd) => { nd },
+                        case None() => { "" }
+                    };
+                    if (!needle.isEmpty() && haystack.contains(needle)) {
+                        hit = true;
+                    };
+                    kIdx = kIdx + 1;
+                };
+                if (hit) {
+                    relevant = relevant.append(v);
+                };
+            },
+            case None() => { }
+        };
+        vIdx = vIdx + 1;
+    };
+    return relevant;
+}
+
+public fn formatPromptSummary(
+    workspaceName: String,
+    viewKey: String,
+    viewTitle: String,
+    viewType: String,
+    selectedNodes: List<SelectedNodeContext>,
+    selectedEdges: List<SelectedEdgeContext>,
+    incomingRelations: List<NeighborRelation>,
+    outgoingRelations: List<NeighborRelation>,
+    dslExcerpts: List<DslExcerpt>,
+    linkedDocs: List<LinkedDocContext>,
+    violations: List<InspectionViolation>
+) -> String effects() {
+    var lines: List<String> = Nil();
+    lines = lines.append("# Selection Context: " + viewTitle + " (`" + viewKey + "`, " + viewType + ")");
+    lines = lines.append("Workspace: " + workspaceName);
+    lines = lines.append("");
+
+    if (!selectedNodes.isEmpty()) {
+        lines = lines.append("## Selected Elements (" + selectedNodes.length().toString() + ")");
+        var idx: Int = 0;
+        while (idx < selectedNodes.length()) {
+            match (selectedNodes.get(idx)) {
+                case Some(n) => {
+                    val techPart = if (n.technology.isEmpty()) { "" } else { ", technology=" + n.technology };
+                    val descPart = if (n.description.isEmpty()) { "" } else { ": " + n.description };
+                    lines = lines.append("- **" + n.name + "** (`" + n.kind + "`, id=`" + n.id + "`" + techPart + ")" + descPart);
+                },
+                case None() => { }
+            };
+            idx = idx + 1;
+        };
+        lines = lines.append("");
+    };
+
+    if (!selectedEdges.isEmpty()) {
+        lines = lines.append("## Selected Relationships (" + selectedEdges.length().toString() + ")");
+        var idx: Int = 0;
+        while (idx < selectedEdges.length()) {
+            match (selectedEdges.get(idx)) {
+                case Some(e) => {
+                    val techPart = if (e.technology.isEmpty()) { "" } else { " [" + e.technology + "]" };
+                    val descPart = if (e.description.isEmpty()) { "" } else { ": " + e.description };
+                    lines = lines.append("- `" + e.sourceName + "` -> `" + e.targetName + "`" + descPart + techPart);
+                },
+                case None() => { }
+            };
+            idx = idx + 1;
+        };
+        lines = lines.append("");
+    };
+
+    if (!incomingRelations.isEmpty() || !outgoingRelations.isEmpty()) {
+        lines = lines.append("## Neighbor Relations");
+        var iIdx: Int = 0;
+        while (iIdx < incomingRelations.length()) {
+            match (incomingRelations.get(iIdx)) {
+                case Some(r) => {
+                    val descPart = if (r.description.isEmpty()) { "" } else { ": " + r.description };
+                    lines = lines.append("- Incoming: `" + r.peerName + "` (" + r.peerKind + ") -> `" + r.anchorName + "`" + descPart);
+                },
+                case None() => { }
+            };
+            iIdx = iIdx + 1;
+        };
+        var oIdx: Int = 0;
+        while (oIdx < outgoingRelations.length()) {
+            match (outgoingRelations.get(oIdx)) {
+                case Some(r) => {
+                    val descPart = if (r.description.isEmpty()) { "" } else { ": " + r.description };
+                    lines = lines.append("- Outgoing: `" + r.anchorName + "` -> `" + r.peerName + "` (" + r.peerKind + ")" + descPart);
+                },
+                case None() => { }
+            };
+            oIdx = oIdx + 1;
+        };
+        lines = lines.append("");
+    };
+
+    if (!dslExcerpts.isEmpty()) {
+        lines = lines.append("## DSL Excerpts (`workspace.dsl`)");
+        var dIdx: Int = 0;
+        while (dIdx < dslExcerpts.length()) {
+            match (dslExcerpts.get(dIdx)) {
+                case Some(ex) => {
+                    lines = lines.append("### L" + ex.startLine.toString() + "-L" + ex.endLine.toString() + " (" + ex.matchedTarget + ")");
+                    lines = lines.append("```structurizr");
+                    lines = lines.append(ex.content);
+                    lines = lines.append("```");
+                },
+                case None() => { }
+            };
+            dIdx = dIdx + 1;
+        };
+        lines = lines.append("");
+    };
+
+    if (!linkedDocs.isEmpty()) {
+        lines = lines.append("## Linked ADRs & Specs (" + linkedDocs.length().toString() + ")");
+        var lIdx: Int = 0;
+        while (lIdx < linkedDocs.length()) {
+            match (linkedDocs.get(lIdx)) {
+                case Some(doc) => {
+                    val statusPart = match (doc.adrStatus) {
+                        case Some(st) => { ", status=" + st },
+                        case None() => { "" }
+                    };
+                    lines = lines.append("- `" + doc.path + "` — " + doc.title + " (" + doc.category + statusPart + ", " + doc.matchReason + ")");
+                },
+                case None() => { }
+            };
+            lIdx = lIdx + 1;
+        };
+        lines = lines.append("");
+    };
+
+    if (!violations.isEmpty()) {
+        lines = lines.append("## Inspection Violations (" + violations.length().toString() + ")");
+        var vIdx: Int = 0;
+        while (vIdx < violations.length()) {
+            match (violations.get(vIdx)) {
+                case Some(v) => {
+                    lines = lines.append("- [" + v.severity + "] " + v.type + ": " + v.message);
+                },
+                case None() => { }
+            };
+            vIdx = vIdx + 1;
+        };
+    };
+
+    return String.join("\n", lines).trim();
+}
+
+public fn buildSelectionContext(
+    snapshot: RawWorkspaceSnapshot,
+    dslContent: String,
+    catalog: DocsCatalog,
+    rawDocs: RawDocsSnapshot,
+    req: SelectionContextRequest
+) -> Result<SelectionContextResult, String> effects() {
+    val trimmedViewKey = req.viewKey.trim();
+    if (trimmedViewKey.isEmpty()) {
+        return Err("Unknown viewKey: (blank)");
+    };
+
+    val viewsByKey = indexViews(snapshot.views);
+    val targetView: RawView = match (viewsByKey.get(trimmedViewKey)) {
+        case Some(v) => { v },
+        case None() => { return Err("Unknown viewKey: " + trimmedViewKey); }
+    };
+
+    val nodesById = indexNodes(targetView.nodes);
+    val reqNodeIds = normalizeStringList(req.nodeIds);
+    val reqEdgeIds = normalizeStringList(req.edgeIds);
+
+    // 1. Match selected nodes (deduplicated, preserving view order)
+    var selectedRawNodes: List<RawNode> = Nil();
+    var selectedNodes: List<SelectedNodeContext> = Nil();
+    var selectedNodeIdSet: Map<String, Bool> = Map.empty();
+    var nIdx: Int = 0;
+    val nTotal: Int = targetView.nodes.length();
+    while (nIdx < nTotal) {
+        match (targetView.nodes.get(nIdx)) {
+            case Some(n) => {
+                val matched: Bool = reqNodeIds.contains(n.id)
+                    || reqNodeIds.contains(n.modelElementId)
+                    || reqNodeIds.contains(n.canonicalName);
+                if (matched && !selectedNodeIdSet.containsKey(n.id)) {
+                    selectedNodeIdSet = selectedNodeIdSet.put(n.id, true);
+                    selectedRawNodes = selectedRawNodes.append(n);
+                    selectedNodes = selectedNodes.append(SelectedNodeContext(
+                        n.id,
+                        n.modelElementId,
+                        n.canonicalName,
+                        n.name,
+                        n.kind,
+                        n.description,
+                        n.technology,
+                        n.tags,
+                        n.parentId,
+                        n.drilldownViewKey
+                    ));
+                };
+            },
+            case None() => { }
+        };
+        nIdx = nIdx + 1;
+    };
+
+    // 2. Match selected edges (deduplicated, preserving view order)
+    var selectedEdges: List<SelectedEdgeContext> = Nil();
+    var selectedEdgeIdSet: Map<String, Bool> = Map.empty();
+    var eIdx: Int = 0;
+    val eTotal: Int = targetView.edges.length();
+    while (eIdx < eTotal) {
+        match (targetView.edges.get(eIdx)) {
+            case Some(e) => {
+                if (reqEdgeIds.contains(e.id) && !selectedEdgeIdSet.containsKey(e.id)) {
+                    selectedEdgeIdSet = selectedEdgeIdSet.put(e.id, true);
+                    val srcName: String = match (nodesById.get(e.sourceId)) {
+                        case Some(sn) => { sn.name },
+                        case None() => { e.sourceId }
+                    };
+                    val dstName: String = match (nodesById.get(e.targetId)) {
+                        case Some(tn) => { tn.name },
+                        case None() => { e.targetId }
+                    };
+                    selectedEdges = selectedEdges.append(SelectedEdgeContext(
+                        e.id,
+                        e.sourceId,
+                        srcName,
+                        e.targetId,
+                        dstName,
+                        e.description,
+                        e.technology
+                    ));
+                };
+            },
+            case None() => { }
+        };
+        eIdx = eIdx + 1;
+    };
+
+    // 3. Compute incoming & outgoing neighbor relations for selected nodes
+    var incomingRelations: List<NeighborRelation> = Nil();
+    var outgoingRelations: List<NeighborRelation> = Nil();
+    var rIdx: Int = 0;
+    while (rIdx < eTotal) {
+        match (targetView.edges.get(rIdx)) {
+            case Some(e) => {
+                if (selectedNodeIdSet.containsKey(e.targetId)) {
+                    val anchorName: String = match (nodesById.get(e.targetId)) {
+                        case Some(an) => { an.name },
+                        case None() => { e.targetId }
+                    };
+                    val peerName: String = match (nodesById.get(e.sourceId)) {
+                        case Some(pn) => { pn.name },
+                        case None() => { e.sourceId }
+                    };
+                    val peerKind: String = match (nodesById.get(e.sourceId)) {
+                        case Some(pn) => { pn.kind },
+                        case None() => { "Element" }
+                    };
+                    incomingRelations = incomingRelations.append(NeighborRelation(
+                        "incoming",
+                        e.id,
+                        e.sourceId,
+                        peerName,
+                        peerKind,
+                        e.targetId,
+                        anchorName,
+                        e.description,
+                        e.technology
+                    ));
+                };
+                if (selectedNodeIdSet.containsKey(e.sourceId)) {
+                    val anchorName: String = match (nodesById.get(e.sourceId)) {
+                        case Some(an) => { an.name },
+                        case None() => { e.sourceId }
+                    };
+                    val peerName: String = match (nodesById.get(e.targetId)) {
+                        case Some(pn) => { pn.name },
+                        case None() => { e.targetId }
+                    };
+                    val peerKind: String = match (nodesById.get(e.targetId)) {
+                        case Some(pn) => { pn.kind },
+                        case None() => { "Element" }
+                    };
+                    outgoingRelations = outgoingRelations.append(NeighborRelation(
+                        "outgoing",
+                        e.id,
+                        e.targetId,
+                        peerName,
+                        peerKind,
+                        e.sourceId,
+                        anchorName,
+                        e.description,
+                        e.technology
+                    ));
+                };
+            },
+            case None() => { }
+        };
+        rIdx = rIdx + 1;
+    };
+
+    // 4. Scan DSL identifiers & extract bounded 1-based DSL excerpts
+    val scanIndex = scanDslIndex(dslContent);
+    var selectedNodeDslIds: List<String> = Nil();
+    var elementKeysLower: List<String> = Nil();
+    var snIdx: Int = 0;
+    while (snIdx < selectedRawNodes.length()) {
+        match (selectedRawNodes.get(snIdx)) {
+            case Some(n) => {
+                elementKeysLower = addUniqueLowerString(elementKeysLower, n.id);
+                elementKeysLower = addUniqueLowerString(elementKeysLower, n.modelElementId);
+                elementKeysLower = addUniqueLowerString(elementKeysLower, n.canonicalName);
+                elementKeysLower = addUniqueLowerString(elementKeysLower, n.name);
+                val matchedDecls = findDeclsForNodeName(scanIndex.decls, n.name);
+                var mdIdx: Int = 0;
+                while (mdIdx < matchedDecls.length()) {
+                    match (matchedDecls.get(mdIdx)) {
+                        case Some(d) => {
+                            selectedNodeDslIds = addUniqueString(selectedNodeDslIds, d.shortId);
+                            selectedNodeDslIds = addUniqueString(selectedNodeDslIds, d.fullId);
+                            elementKeysLower = addUniqueLowerString(elementKeysLower, d.shortId);
+                            elementKeysLower = addUniqueLowerString(elementKeysLower, d.fullId);
+                        },
+                        case None() => { }
+                    };
+                    mdIdx = mdIdx + 1;
+                };
+            },
+            case None() => { }
+        };
+        snIdx = snIdx + 1;
+    };
+
+    val dslExcerpts = extractDslExcerpts(
+        scanIndex,
+        selectedRawNodes,
+        selectedNodeDslIds,
+        selectedEdges,
+        targetView
+    );
+
+    // 5. Resolve deduplicated linked ADRs & Specs
+    val includeContent: Bool = match (req.includeAdrContent) {
+        case Some(flag) => { flag },
+        case None() => { false }
+    };
+    val linkedDocs = resolveLinkedDocs(
+        catalog,
+        rawDocs,
+        targetView.key,
+        elementKeysLower,
+        includeContent
+    );
+
+    // 6. Filter relevant inspection violations
+    val relevantViolations = filterRelevantViolations(
+        snapshot.violations,
+        selectedNodes,
+        selectedEdges,
+        targetView
+    );
+
+    // 7. Render deterministic Markdown promptSummary
+    val viewTitle = if (targetView.title.isEmpty()) { targetView.key } else { targetView.title };
+    val promptSummary = formatPromptSummary(
+        snapshot.workspaceName,
+        targetView.key,
+        viewTitle,
+        targetView.viewType,
+        selectedNodes,
+        selectedEdges,
+        incomingRelations,
+        outgoingRelations,
+        dslExcerpts,
+        linkedDocs,
+        relevantViolations
+    );
+
+    return Ok(SelectionContextResult(
+        snapshot.workspaceName,
+        targetView.key,
+        viewTitle,
+        targetView.viewType,
+        selectedNodes,
+        selectedEdges,
+        incomingRelations,
+        outgoingRelations,
+        dslExcerpts,
+        linkedDocs,
+        relevantViolations,
+        promptSummary
+    ));
+}

@@ -156,5 +156,95 @@ export interface ExternalChangeNotification {
   timestamp: number;
 }
 
+export interface DslValidationResult {
+  valid: boolean;
+  parseError: string | null;
+  workspaceName: string;
+  viewCount: number;
+  violationCount: number;
+  violations: InspectionViolation[];
+}
+
+export interface InspectionSummaryCounts {
+  total: number;
+  error: number;
+  warning: number;
+  info: number;
+}
+
+export interface WorkspaceInspectionResult {
+  valid: boolean;
+  parseError: string | null;
+  workspaceName: string;
+  summary: InspectionSummaryCounts;
+  violations: InspectionViolation[];
+}
+
+export interface SelectedNodeContext {
+  id: string;
+  modelElementId: string;
+  canonicalName: string;
+  name: string;
+  kind: string;
+  description: string;
+  technology: string;
+  tags: string[];
+  parentId: string | null;
+  drilldownViewKey: string | null;
+}
+
+export interface SelectedEdgeContext {
+  id: string;
+  sourceId: string;
+  sourceName: string;
+  targetId: string;
+  targetName: string;
+  description: string;
+  technology: string;
+}
+
+export interface NeighborRelation {
+  direction: string;
+  edgeId: string;
+  peerNodeId: string;
+  peerName: string;
+  peerKind: string;
+  anchorNodeId: string;
+  anchorName: string;
+  description: string;
+  technology: string;
+}
+
+export interface DslExcerpt {
+  startLine: number;
+  endLine: number;
+  matchedTarget: string;
+  content: string;
+}
+
+export interface LinkedDocContext {
+  path: string;
+  title: string;
+  category: string;
+  adrStatus: string | null;
+  matchReason: string;
+  content: string | null;
+}
+
+export interface SelectionContextResult {
+  workspaceName: string;
+  viewKey: string;
+  viewTitle: string;
+  viewType: string;
+  selectedNodes: SelectedNodeContext[];
+  selectedEdges: SelectedEdgeContext[];
+  incomingRelations: NeighborRelation[];
+  outgoingRelations: NeighborRelation[];
+  dslExcerpts: DslExcerpt[];
+  linkedDocs: LinkedDocContext[];
+  violations: InspectionViolation[];
+  promptSummary: string;
+}
+
 export type AppMode = 'portal' | 'studio';
 export type VisualMode = 'c4' | 'cloud';
