@@ -11,15 +11,24 @@ import chaldeas.core.model.DslValidationResult;
 import chaldeas.core.model.InspectionSummaryCounts;
 import chaldeas.core.model.WorkspaceInspectionResult;
 import chaldeas.core.model.SelectionContextRequest;
+import chaldeas.core.model.DiffSummary;
+import chaldeas.core.model.AdrDraft;
+import chaldeas.core.model.DiffApprovalResult;
+import chaldeas.core.model.DiffRejectionResult;
 import chaldeas.core.layout.buildWorkspaceState;
 import chaldeas.core.layout.normalizeLayoutRequest;
 import chaldeas.core.layout.filterActionableViolations;
 import chaldeas.core.docs.parseDocDocument;
 import chaldeas.core.docs.buildDocsCatalog;
 import chaldeas.core.docs.sliceAfter;
+import chaldeas.core.docs.sliceRange;
 import chaldeas.core.context.summarizeViolations;
 import chaldeas.core.context.buildWorkspaceSummary;
 import chaldeas.core.context.buildSelectionContext;
+import chaldeas.core.review.DiffReviewFlow;
+import chaldeas.core.review.buildDiffSummary;
+import chaldeas.core.review.nextAdrNumber;
+import chaldeas.core.review.buildAdrDraft;
 import chaldeas.core.bridge.readOptionalFile;
 import chaldeas.core.bridge.readRequiredFile;
 import chaldeas.core.bridge.writeFile;
@@ -530,3 +539,177 @@ public fn getSelectionContext(
     };
 }
 
+public fn joinPath(base: String, rel: String) -> String effects() {
+    val cleanBase: String = if (base.endsWith("/") && base.length() > 1) {
+        sliceRange(base, 0, base.length() - 1)
+    } else {
+        base
+    };
+    val cleanRel: String = if (rel.startsWith("/")) {
+        sliceAfter(rel, 1)
+    } else {
+        rel
+    };
+    return cleanBase + "/" + cleanRel;
+}
+
+public fn validateAdrTitle(
+    rawTitle: Untrusted<String>
+) -> Result<Validated<String>, ValidationError> effects() {
+    val raw: String = rawTitle.raw();
+    if (raw.contains("\u0000")) {
+        return Err(ValidationError("E_ADR_TITLE_NUL", "ADR title must not contain NUL bytes"));
+    };
+    val trimmed: String = raw.trim();
+    if (trimmed.isEmpty()) {
+        return Err(ValidationError("E_ADR_TITLE_EMPTY", "ADR title must not be blank"));
+    };
+    return Ok(Validated(trimmed));
+}
+
+public fn previewDiff(
+    targetPath: String,
+    originalContent: String,
+    proposedContent: String
+) -> Result<String, String> effects() {
+    val summary: DiffSummary = buildDiffSummary(targetPath, originalContent, proposedContent);
+    return Ok(summary.toJson());
+}
+
+public fn approveDslDiff(
+    repoRoot: String,
+    dslRelPath: String,
+    jsonRelPath: String,
+    rawProposedDsl: Untrusted<String>,
+    requestedViewKey: Option<String>
+) -> Result<String, String> effects(FsRead, FsWrite, Clock) {
+    val flow = DiffReviewFlow.start();
+    val currentDsl: String = match (readOptionalFile(repoRoot, dslRelPath)) {
+        case Ok(opt) => {
+            match (opt) {
+                case Some(t) => { t },
+                case None() => { "" }
+            }
+        },
+        case Err(err) => {
+            val rejected = DiffReviewFlow.reject(consume flow);
+            return Err(formatAdapterError("Failed to read workspace.dsl", err));
+        }
+    };
+    val existingJson: Option<String> = match (readOptionalFile(repoRoot, jsonRelPath)) {
+        case Ok(opt) => { opt },
+        case Err(err) => {
+            val rejected = DiffReviewFlow.reject(consume flow);
+            return Err(formatAdapterError("Failed to read workspace.json", err));
+        }
+    };
+    val dslAbsPath: String = joinPath(repoRoot, dslRelPath);
+    val validDsl: Validated<String> = match (validateDslSyntax(dslAbsPath, existingJson, rawProposedDsl, requestedViewKey)) {
+        case Ok(v) => { v },
+        case Err(err) => {
+            val rejected = DiffReviewFlow.reject(consume flow);
+            return Err(err.message());
+        }
+    };
+    val validatedFlow = DiffReviewFlow.validate(consume flow);
+    val cleanDsl: String = validDsl.value();
+    val summary: DiffSummary = buildDiffSummary(dslRelPath, currentDsl, cleanDsl);
+    val writeRes = writeFile(repoRoot, dslRelPath, cleanDsl);
+    match (writeRes) {
+        case Ok(_) => {
+            val approved = DiffReviewFlow.approve(consume validatedFlow);
+            val res = DiffApprovalResult(true, "Approved", dslRelPath, summary, "DSL diff approved and saved");
+            return Ok(res.toJson());
+        },
+        case Err(err) => {
+            val rejected = DiffReviewFlow.reject(consume validatedFlow);
+            return Err(formatAdapterError("Failed to write workspace.dsl", err));
+        }
+    };
+}
+
+public fn approveDocDiff(
+    repoRoot: String,
+    rawDocRelPath: Untrusted<String>,
+    rawProposedContent: Untrusted<String>
+) -> Result<String, String> effects(FsRead, FsWrite) {
+    val flow = DiffReviewFlow.start();
+    val validPath: Validated<String> = match (validateDocPath(rawDocRelPath)) {
+        case Ok(v) => { v },
+        case Err(err) => {
+            val rejected = DiffReviewFlow.reject(consume flow);
+            return Err(err.code() + ": " + err.message());
+        }
+    };
+    val validContent: Validated<String> = match (validateDocContent(rawProposedContent)) {
+        case Ok(v) => { v },
+        case Err(err) => {
+            val rejected = DiffReviewFlow.reject(consume flow);
+            return Err(err.code() + ": " + err.message());
+        }
+    };
+    val validatedFlow = DiffReviewFlow.validate(consume flow);
+    val cleanPath: String = validPath.value();
+    val cleanContent: String = validContent.value();
+    val currentDoc: String = match (readOptionalFile(repoRoot, cleanPath)) {
+        case Ok(opt) => {
+            match (opt) {
+                case Some(t) => { t },
+                case None() => { "" }
+            }
+        },
+        case Err(err) => {
+            val rejected = DiffReviewFlow.reject(consume validatedFlow);
+            return Err(formatAdapterError("Failed to read doc", err));
+        }
+    };
+    val summary: DiffSummary = buildDiffSummary(cleanPath, currentDoc, cleanContent);
+    val writeRes = writeMarkdownDoc(repoRoot, cleanPath, cleanContent);
+    match (writeRes) {
+        case Ok(_) => {
+            val approved = DiffReviewFlow.approve(consume validatedFlow);
+            val res = DiffApprovalResult(true, "Approved", cleanPath, summary, "Document diff approved and saved");
+            return Ok(res.toJson());
+        },
+        case Err(err) => {
+            val rejected = DiffReviewFlow.reject(consume validatedFlow);
+            return Err(formatAdapterError("Failed to save doc", err));
+        }
+    };
+}
+
+public fn rejectDiff(
+    targetPath: String,
+    reason: String
+) -> Result<String, String> effects() {
+    val flow = DiffReviewFlow.start();
+    val rejected = DiffReviewFlow.reject(consume flow);
+    val cleanReason: String = if (reason.trim().isEmpty()) { "Rejected by reviewer" } else { reason.trim() };
+    val res = DiffRejectionResult(false, "Rejected", targetPath, cleanReason);
+    return Ok(res.toJson());
+}
+
+public fn createAdrDraft(
+    repoRoot: String,
+    rawTitle: Untrusted<String>,
+    contextSummary: String,
+    decisionSummary: String,
+    consequencesSummary: String
+) -> Result<String, String> effects(FsRead) {
+    val validTitle: Validated<String> = match (validateAdrTitle(rawTitle)) {
+        case Ok(v) => { v },
+        case Err(err) => { return Err(err.code() + ": " + err.message()); }
+    };
+    val docsJsonRes = listMarkdownDocsJson(repoRoot);
+    val docsJson: String = match (docsJsonRes) {
+        case Ok(j) => { j },
+        case Err(err) => { return Err(formatAdapterError("Failed to list docs", err)); }
+    };
+    val rawDocs: RawDocsSnapshot = match (RawDocsSnapshot.fromJson(docsJson)) {
+        case Ok(d) => { d },
+        case Err(msg) => { return Err("Docs snapshot decode error: " + msg); }
+    };
+    val nextNum: Int = nextAdrNumber(rawDocs);
+    val draft: AdrDraft = buildAdrDraft(nextNum, validTitle.value(), contextSummary, decisionSummary, consequencesSummary);
+    return Ok(draft.toJson());
+}

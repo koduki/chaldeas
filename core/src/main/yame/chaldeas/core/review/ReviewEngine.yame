@@ -1,0 +1,383 @@
+package chaldeas.core.review;
+
+import chaldeas.core.model.DiffSummary;
+import chaldeas.core.model.AdrDraft;
+import chaldeas.core.model.RawDocFile;
+import chaldeas.core.model.RawDocsSnapshot;
+import chaldeas.core.docs.sliceAfter;
+import chaldeas.core.docs.sliceRange;
+import chaldeas.core.docs.filenameFromPath;
+import chaldeas.core.docs.stripMdExtension;
+
+@must_resolve
+public protocol DiffReviewFlow {
+    initial Pending;
+    states Validated;
+    final Approved, Rejected;
+
+    transition validate(Pending) -> Validated effects();
+    transition approve(Validated) -> Approved effects(FsWrite);
+    transition reject(Pending) -> Rejected effects();
+    transition reject(Validated) -> Rejected effects();
+}
+
+public fn splitNormalizedLines(content: String) -> List<String> effects() {
+    val norm = content.replace("\r\n", "\n");
+    if (norm.isEmpty()) {
+        return Nil();
+    };
+    val trimmedTail = if (norm.endsWith("\n")) {
+        sliceRange(norm, 0, norm.length() - 1)
+    } else {
+        norm
+    };
+    if (trimmedTail.isEmpty()) {
+        return listOf("");
+    };
+    return trimmedTail.split("\n");
+}
+
+public fn lineAt(lines: List<String>, idx: Int) -> String effects() {
+    return match (lines.get(idx)) {
+        case Some(s) => { s },
+        case None() => { "" }
+    };
+}
+
+public fn sliceLines(lines: List<String>, startIdx: Int, endIdx: Int) -> List<String> effects() {
+    var out: List<String> = Nil();
+    var i: Int = startIdx;
+    while (i < endIdx) {
+        out = out.append(lineAt(lines, i));
+        i = i + 1;
+    };
+    return out;
+}
+
+public fn dpGet(rows: List<List<Int>>, i: Int, j: Int) -> Int effects() {
+    return match (rows.get(i)) {
+        case Some(row) => {
+            match (row.get(j)) {
+                case Some(v) => { v },
+                case None() => { 0 }
+            }
+        },
+        case None() => { 0 }
+    };
+}
+
+public fn buildLcsRows(a: List<String>, b: List<String>) -> List<List<Int>> effects() {
+    val m: Int = a.length();
+    val n: Int = b.length();
+    var zeroRow: List<Int> = Nil();
+    var z: Int = 0;
+    while (z <= n) {
+        zeroRow = zeroRow.append(0);
+        z = z + 1;
+    };
+    var rowsRev: List<List<Int>> = listOf(zeroRow);
+    var i: Int = m - 1;
+    while (i >= 0) {
+        val nextRow: List<Int> = match (rowsRev.get(rowsRev.length() - 1)) {
+            case Some(r) => { r },
+            case None() => { zeroRow }
+        };
+        val ai: String = lineAt(a, i);
+        var curRowRev: List<Int> = listOf(0);
+        var j: Int = n - 1;
+        while (j >= 0) {
+            val bj: String = lineAt(b, j);
+            val rightVal: Int = match (curRowRev.get(curRowRev.length() - 1)) {
+                case Some(v) => { v },
+                case None() => { 0 }
+            };
+            val downVal: Int = match (nextRow.get(j)) {
+                case Some(v) => { v },
+                case None() => { 0 }
+            };
+            val diagVal: Int = match (nextRow.get(j + 1)) {
+                case Some(v) => { v },
+                case None() => { 0 }
+            };
+            val cell: Int = if (ai == bj) {
+                diagVal + 1
+            } else if (downVal >= rightVal) {
+                downVal
+            } else {
+                rightVal
+            };
+            curRowRev = curRowRev.append(cell);
+            j = j - 1;
+        };
+        rowsRev = rowsRev.append(curRowRev.reverse());
+        i = i - 1;
+    };
+    return rowsRev.reverse();
+}
+
+public fn findInWindow(lines: List<String>, startIdx: Int, limit: Int, needle: String) -> Int effects() {
+    val total: Int = lines.length();
+    val endIdx: Int = if (startIdx + limit < total) { startIdx + limit } else { total };
+    var k: Int = startIdx;
+    while (k < endIdx) {
+        if (lineAt(lines, k) == needle) {
+            return k;
+        };
+        k = k + 1;
+    };
+    return -1;
+}
+
+public fn buildDiffOps(origMid: List<String>, propMid: List<String>) -> List<String> effects() {
+    val m: Int = origMid.length();
+    val n: Int = propMid.length();
+    var ops: List<String> = Nil();
+
+    if (m <= 60 && n <= 60) {
+        val dp = buildLcsRows(origMid, propMid);
+        var i: Int = 0;
+        var j: Int = 0;
+        while (i < m || j < n) {
+            if (i < m && j < n && lineAt(origMid, i) == lineAt(propMid, j)) {
+                ops = ops.append(" " + lineAt(origMid, i));
+                i = i + 1;
+                j = j + 1;
+            } else if (i < m && (j >= n || dpGet(dp, i + 1, j) >= dpGet(dp, i, j + 1))) {
+                ops = ops.append("-" + lineAt(origMid, i));
+                i = i + 1;
+            } else {
+                ops = ops.append("+" + lineAt(propMid, j));
+                j = j + 1;
+            };
+        };
+        return ops;
+    };
+
+    var i: Int = 0;
+    var j: Int = 0;
+    while (i < m || j < n) {
+        if (i < m && j < n && lineAt(origMid, i) == lineAt(propMid, j)) {
+            ops = ops.append(" " + lineAt(origMid, i));
+            i = i + 1;
+            j = j + 1;
+        } else if (i < m && j < n) {
+            val matchInProp: Int = findInWindow(propMid, j + 1, 16, lineAt(origMid, i));
+            val matchInOrig: Int = findInWindow(origMid, i + 1, 16, lineAt(propMid, j));
+            if (matchInProp >= 0 && (matchInOrig < 0 || (matchInProp - j) <= (matchInOrig - i))) {
+                ops = ops.append("+" + lineAt(propMid, j));
+                j = j + 1;
+            } else if (matchInOrig >= 0) {
+                ops = ops.append("-" + lineAt(origMid, i));
+                i = i + 1;
+            } else {
+                ops = ops.append("-" + lineAt(origMid, i));
+                ops = ops.append("+" + lineAt(propMid, j));
+                i = i + 1;
+                j = j + 1;
+            };
+        } else if (i < m) {
+            ops = ops.append("-" + lineAt(origMid, i));
+            i = i + 1;
+        } else {
+            ops = ops.append("+" + lineAt(propMid, j));
+            j = j + 1;
+        };
+    };
+    return ops;
+}
+
+public fn buildDiffSummary(
+    targetPath: String,
+    originalContent: String,
+    proposedContent: String
+) -> DiffSummary effects() {
+    if (originalContent == proposedContent) {
+        return DiffSummary(targetPath, false, 0, 0, "");
+    };
+
+    val origLines = splitNormalizedLines(originalContent);
+    val propLines = splitNormalizedLines(proposedContent);
+    val origLen: Int = origLines.length();
+    val propLen: Int = propLines.length();
+
+    var prefix: Int = 0;
+    while (prefix < origLen && prefix < propLen && lineAt(origLines, prefix) == lineAt(propLines, prefix)) {
+        prefix = prefix + 1;
+    };
+
+    var suffix: Int = 0;
+    while (suffix < (origLen - prefix) && suffix < (propLen - prefix)
+        && lineAt(origLines, origLen - 1 - suffix) == lineAt(propLines, propLen - 1 - suffix)) {
+        suffix = suffix + 1;
+    };
+
+    val origMid = sliceLines(origLines, prefix, origLen - suffix);
+    val propMid = sliceLines(propLines, prefix, propLen - suffix);
+    val midOps = buildDiffOps(origMid, propMid);
+
+    var added: Int = 0;
+    var removed: Int = 0;
+    var opIdx: Int = 0;
+    val opLen: Int = midOps.length();
+    while (opIdx < opLen) {
+        val opLine = lineAt(midOps, opIdx);
+        if (opLine.startsWith("+")) {
+            added = added + 1;
+        } else if (opLine.startsWith("-")) {
+            removed = removed + 1;
+        };
+        opIdx = opIdx + 1;
+    };
+
+    val ctxBeforeStart: Int = if (prefix > 3) { prefix - 3 } else { 0 };
+    val ctxAfterEnd: Int = if (suffix > 3) { origLen - suffix + 3 } else { origLen };
+    val hunkOrigStart: Int = if (origLen == 0) { 0 } else { ctxBeforeStart + 1 };
+    val hunkPropStart: Int = if (propLen == 0) { 0 } else { ctxBeforeStart + 1 };
+    val hunkOrigCount: Int = (prefix - ctxBeforeStart) + origMid.length() + (ctxAfterEnd - (origLen - suffix));
+    val hunkPropCount: Int = (prefix - ctxBeforeStart) + propMid.length() + (ctxAfterEnd - (origLen - suffix));
+
+    var outLines: List<String> = listOf(
+        "--- a/" + targetPath,
+        "+++ b/" + targetPath,
+        "@@ -" + hunkOrigStart.toString() + "," + hunkOrigCount.toString()
+            + " +" + hunkPropStart.toString() + "," + hunkPropCount.toString() + " @@"
+    );
+
+    var p: Int = ctxBeforeStart;
+    while (p < prefix) {
+        outLines = outLines.append(" " + lineAt(origLines, p));
+        p = p + 1;
+    };
+
+    outLines = outLines.concat(midOps);
+
+    var s: Int = origLen - suffix;
+    while (s < ctxAfterEnd) {
+        outLines = outLines.append(" " + lineAt(origLines, s));
+        s = s + 1;
+    };
+
+    val unifiedDiff: String = String.join("\n", outLines) + "\n";
+    return DiffSummary(targetPath, true, added, removed, unifiedDiff);
+}
+
+public fn isAsciiAlphaNum(ch: String) -> Bool effects() {
+    return ch.length() == 1 && "abcdefghijklmnopqrstuvwxyz0123456789".contains(ch);
+}
+
+public fn slugifyTitle(rawTitle: String) -> String effects() {
+    val lower: String = rawTitle.toLowerCase();
+    val len: Int = lower.length();
+    var out: String = "";
+    var prevDash: Bool = false;
+    var i: Int = 0;
+    while (i < len) {
+        val ch: String = sliceRange(lower, i, i + 1);
+        if (isAsciiAlphaNum(ch)) {
+            out = out + ch;
+            prevDash = false;
+        } else if (!out.isEmpty() && !prevDash) {
+            out = out + "-";
+            prevDash = true;
+        };
+        i = i + 1;
+    };
+    if (out.endsWith("-") && out.length() > 0) {
+        out = sliceRange(out, 0, out.length() - 1);
+    };
+    if (out.isEmpty()) {
+        return "architecture-decision";
+    };
+    return out;
+}
+
+public fn formatAdrNumber(num: Int) -> String effects() {
+    val safe: Int = if (num < 1) { 1 } else { num };
+    if (safe < 10) {
+        return "000" + safe.toString();
+    };
+    if (safe < 100) {
+        return "00" + safe.toString();
+    };
+    if (safe < 1000) {
+        return "0" + safe.toString();
+    };
+    return safe.toString();
+}
+
+public fn parseAdrNumberFromPath(path: String) -> Option<Int> effects() {
+    if (!path.startsWith("docs/adr/") || !path.endsWith(".md")) {
+        return None();
+    };
+    val stem: String = stripMdExtension(filenameFromPath(path));
+    val parts = stem.split("-");
+    return match (parts.head()) {
+        case Some(prefix) => { String.parseInt(prefix) },
+        case None() => { None() }
+    };
+}
+
+public fn nextAdrNumber(docs: RawDocsSnapshot) -> Int effects() {
+    var maxNum: Int = 0;
+    var idx: Int = 0;
+    val total: Int = docs.files.length();
+    while (idx < total) {
+        match (docs.files.get(idx)) {
+            case Some(docFile) => {
+                match (parseAdrNumberFromPath(docFile.path)) {
+                    case Some(n) => {
+                        if (n > maxNum) {
+                            maxNum = n;
+                        };
+                    },
+                    case None() => { }
+                };
+            },
+            case None() => { }
+        };
+        idx = idx + 1;
+    };
+    return maxNum + 1;
+}
+
+public fn buildAdrDraft(
+    num: Int,
+    cleanTitle: String,
+    contextSummary: String,
+    decisionSummary: String,
+    consequencesSummary: String
+) -> AdrDraft effects() {
+    val padded: String = formatAdrNumber(num);
+    val trimmedTitle: String = cleanTitle.trim();
+    val displayTitle: String = if (trimmedTitle.isEmpty()) { "Architecture Decision" } else { trimmedTitle };
+    val slug: String = slugifyTitle(displayTitle);
+    val path: String = "docs/adr/" + padded + "-" + slug + ".md";
+
+    val ctxBody: String = if (contextSummary.trim().isEmpty()) {
+        "Describe the architectural context and problem statement."
+    } else {
+        contextSummary.trim()
+    };
+    val decBody: String = if (decisionSummary.trim().isEmpty()) {
+        "Describe the architectural decision and rationale."
+    } else {
+        decisionSummary.trim()
+    };
+    val consBody: String = if (consequencesSummary.trim().isEmpty()) {
+        "Describe the positive and negative consequences of this decision."
+    } else {
+        consequencesSummary.trim()
+    };
+
+    val content: String = "# " + padded + ". " + displayTitle + "\n\n"
+        + "## Status\n\n"
+        + "Proposed\n\n"
+        + "## Context\n\n"
+        + ctxBody + "\n\n"
+        + "## Decision\n\n"
+        + decBody + "\n\n"
+        + "## Consequences\n\n"
+        + consBody + "\n";
+
+    return AdrDraft(path, padded, displayTitle, "Proposed", content);
+}

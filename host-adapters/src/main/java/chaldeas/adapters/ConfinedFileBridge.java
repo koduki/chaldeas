@@ -3,6 +3,7 @@ package chaldeas.adapters;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
@@ -31,12 +32,15 @@ public final class ConfinedFileBridge {
         Path raw = Path.of(targetPath);
         Path candidate = raw.isAbsolute() ? raw.normalize() : root.resolve(raw).normalize();
 
-        // Check nearest existing ancestor for symlink traversal
+        // Check nearest existing ancestor (without following symlinks) to catch both escaping and dangling symlinks
         Path ancestor = candidate;
-        while (ancestor != null && !Files.exists(ancestor)) {
+        while (ancestor != null && !Files.exists(ancestor, LinkOption.NOFOLLOW_LINKS)) {
             ancestor = ancestor.getParent();
         }
         if (ancestor != null) {
+            if (Files.isSymbolicLink(ancestor) && !Files.exists(ancestor)) {
+                throw new SecurityException("Path targets a dangling symlink: " + targetPath);
+            }
             Path realAncestor = ancestor.toRealPath();
             if (!realAncestor.startsWith(root)) {
                 throw new SecurityException("Path escapes repository root via symlink: " + targetPath);
@@ -76,6 +80,9 @@ public final class ConfinedFileBridge {
      */
     public static void writeFile(String repoRoot, String targetPath, String content) throws IOException {
         Path resolved = resolveConfined(repoRoot, targetPath);
+        if (Files.isSymbolicLink(resolved)) {
+            throw new SecurityException("Refusing to write through symbolic link: " + targetPath);
+        }
         Path parent = resolved.getParent();
         if (parent != null) {
             Files.createDirectories(parent);

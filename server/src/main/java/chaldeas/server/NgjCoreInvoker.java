@@ -1,13 +1,18 @@
 package chaldeas.server;
 
 import chaldeas.adapters.ConfinedFileBridge;
+import chaldeas.core.service.approveDocDiff$Fn;
+import chaldeas.core.service.approveDslDiff$Fn;
+import chaldeas.core.service.createAdrDraft$Fn;
 import chaldeas.core.service.getSelectionContext$Fn;
 import chaldeas.core.service.getWorkspaceSummary$Fn;
 import chaldeas.core.service.inspectWorkspace$Fn;
 import chaldeas.core.service.loadDoc$Fn;
 import chaldeas.core.service.loadDocsCatalog$Fn;
 import chaldeas.core.service.loadWorkspace$Fn;
+import chaldeas.core.service.previewDiff$Fn;
 import chaldeas.core.service.previewDsl$Fn;
+import chaldeas.core.service.rejectDiff$Fn;
 import chaldeas.core.service.resetLayout$Fn;
 import chaldeas.core.service.saveLayout$Fn;
 import chaldeas.core.service.saveUntrustedDoc$Fn;
@@ -147,6 +152,63 @@ public final class NgjCoreInvoker {
             dslAbsPath,
             requestJson != null ? requestJson : "{}",
             untrusted
+        );
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public String dslRelPath() {
+        return dslRelPath;
+    }
+
+    public CoreResult previewDiff(String targetPath, String originalContent, String proposedContent) {
+        Object res = previewDiff$Fn.invoke(
+            targetPath != null ? targetPath : "",
+            originalContent != null ? originalContent : "",
+            proposedContent != null ? proposedContent : ""
+        );
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult approveDslDiff(String proposedDsl, Optional<String> requestedViewKey) {
+        Object res = approveDslDiff$Fn.invoke(
+            repoRoot,
+            dslRelPath,
+            jsonRelPath,
+            UntrustedValue.of(proposedDsl != null ? proposedDsl : ""),
+            normalizeOpt(requestedViewKey)
+        );
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult approveDocDiff(String docRelPath, String proposedContent) {
+        Object res = approveDocDiff$Fn.invoke(
+            repoRoot,
+            UntrustedValue.of(docRelPath != null ? docRelPath : ""),
+            UntrustedValue.of(proposedContent != null ? proposedContent : "")
+        );
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult rejectDiff(String targetPath, String reason) {
+        Object res = rejectDiff$Fn.invoke(
+            targetPath != null ? targetPath : "",
+            reason != null ? reason : ""
+        );
+        return CoreResult.fromNgjResult(res);
+    }
+
+    public CoreResult createAdrDraft(
+        String title,
+        String contextSummary,
+        String decisionSummary,
+        String consequencesSummary
+    ) {
+        Object res = createAdrDraft$Fn.invoke(
+            repoRoot,
+            UntrustedValue.of(title != null ? title : ""),
+            contextSummary != null ? contextSummary : "",
+            decisionSummary != null ? decisionSummary : "",
+            consequencesSummary != null ? consequencesSummary : ""
         );
         return CoreResult.fromNgjResult(res);
     }

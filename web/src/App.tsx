@@ -2,17 +2,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
 import { ChaldeasRpcClient, type ConnectionState } from './rpcClient';
 import type {
+  AcpAgentPreset,
+  AcpChatMessage,
+  AcpConnectionState,
+  AcpSessionStatus,
+  AdrDraft,
   AppMode,
   DocDocument,
   DocsCatalog,
   DslValidationResult,
   ExternalChangeNotification,
+  Phase3bWsEvent,
   Point,
+  RightPaneTab,
   SelectionContextResult,
   SessionInfo,
+  StagedDiffProposal,
   VisualMode,
   WorkspaceState
 } from './types';
+import { AcpChatPanel } from './components/AcpChatPanel';
+import { DiffReviewEditor } from './components/DiffReviewEditor';
 import { DslEditor } from './components/DslEditor';
 import { MarkdownLiveViewer } from './components/MarkdownLiveViewer';
 import { NavigationTree } from './components/NavigationTree';
@@ -21,6 +31,33 @@ import { StudioCanvas } from './components/StudioCanvas';
 
 type ActiveTarget = { kind: 'view'; key: string } | { kind: 'doc'; path: string };
 type StudioEditorTarget = 'dsl' | 'doc';
+
+function mapAcpStatusToState(status: string, prevState: AcpConnectionState): AcpConnectionState {
+  const normalized = status.trim().toLowerCase();
+  if (normalized.includes('disconnect') || normalized === 'closed') {
+    return 'disconnected';
+  }
+  if (
+    normalized.includes('stream') ||
+    normalized.includes('prompt') ||
+    normalized.includes('running') ||
+    normalized.includes('busy') ||
+    normalized === 'update' ||
+    normalized === 'cancelling'
+  ) {
+    return 'streaming';
+  }
+  if (normalized.includes('connect')) {
+    return normalized.includes('ing') ? 'connecting' : 'connected';
+  }
+  if (normalized.includes('idle') || normalized.includes('ready') || normalized.includes('done') || normalized.includes('cancel')) {
+    return 'connected';
+  }
+  if (normalized.includes('error') || normalized.includes('fail')) {
+    return 'error';
+  }
+  return prevState;
+}
 
 export function App() {
   const [appMode, setAppMode] = useState<AppMode>('portal');
@@ -46,6 +83,24 @@ export function App() {
   const [validationResult, setValidationResult] = useState<DslValidationResult | null>(null);
   const [validatingDsl, setValidatingDsl] = useState<boolean>(false);
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+  const [rightPaneTab, setRightPaneTab] = useState<RightPaneTab>('inspector');
+
+  // Phase 3b: ACP Agent, Staged Diff Review & ADR Draft state
+  const [acpPresets, setAcpPresets] = useState<AcpAgentPreset[]>([]);
+  const [selectedPresetId, setSelectedPresetId] = useState<string>('codex');
+  const [acpSessionStatus, setAcpSessionStatus] = useState<AcpSessionStatus>({
+    sessionId: null,
+    presetId: 'codex',
+    state: 'disconnected',
+    detail: 'Not connected'
+  });
+  const [acpMessages, setAcpMessages] = useState<AcpChatMessage[]>([]);
+  const [acpError, setAcpError] = useState<string | null>(null);
+  const [stagedDiffs, setStagedDiffs] = useState<StagedDiffProposal[]>([]);
+  const [activeDiffId, setActiveDiffId] = useState<string | null>(null);
+  const [diffActionBusy, setDiffActionBusy] = useState<boolean>(false);
+  const [diffActionError, setDiffActionError] = useState<string | null>(null);
+  const [latestAdrDraft, setLatestAdrDraft] = useState<AdrDraft | null>(null);
 
   // Docs & ADR Portal state
   const [docsCatalog, setDocsCatalog] = useState<DocsCatalog | null>(null);
@@ -142,6 +197,102 @@ export function App() {
     }
   }, []);
 
+  const handlePhase3bWsEvent = useCallback(
+    (event: Phase3bWsEvent) => {
+      if (event.type === 'acp_chunk') {
+        const chunkText = event.text;
+        if (!chunkText) return;
+        setAcpMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last && last.role === 'agent' && last.streaming) {
+            return [
+              ...prev.slice(0, -1),
+              { ...last, text: last.text + chunkText }
+            ];
+          }
+          return [
+            ...prev,
+            {
+              id: `agent-${Date.now()}-${prev.length}`,
+              role: 'agent',
+              kind: event.kind ?? 'text',
+              text: chunkText,
+              timestamp: Date.now(),
+              streaming: true
+            }
+          ];
+        });
+        return;
+      }
+
+      if (event.type === 'acp_status') {
+        setAcpSessionStatus((prev) => ({
+          sessionId: event.sessionId ?? prev.sessionId,
+          presetId: prev.presetId,
+          state: mapAcpStatusToState(event.status, prev.state),
+          detail: event.detail ?? event.status
+        }));
+        if (mapAcpStatusToState(event.status, 'streaming') !== 'streaming') {
+          setAcpMessages((prev) =>
+            prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+          );
+        }
+        return;
+      }
+
+      if (event.type === 'diff_proposed') {
+        setStagedDiffs((prev) => {
+          const idx = prev.findIndex((d) => d.id === event.proposal.id);
+          if (idx >= 0) {
+            const next = [...prev];
+            next[idx] = event.proposal;
+            return next;
+          }
+          return [event.proposal, ...prev];
+        });
+        return;
+      }
+
+      if (event.type === 'diff_resolved') {
+        setStagedDiffs((prev) =>
+          prev.map((d) =>
+            d.id === event.id ? { ...d, status: event.status } : d
+          )
+        );
+        const statusLower = event.status.trim().toLowerCase();
+        if (statusLower === 'approved') {
+          const targetPath = (event.targetPath ?? '').toLowerCase();
+          if (targetPath.endsWith('.md')) {
+            void loadCatalog(false);
+          } else {
+            void loadFromDisk(activeViewKeyRef.current || undefined);
+          }
+        }
+      }
+    },
+    [loadCatalog, loadFromDisk]
+  );
+
+  const loadAcpBootstrap = useCallback(async () => {
+    const client = clientRef.current;
+    if (!client) return;
+    try {
+      const [agents, diffs] = await Promise.all([
+        client.getAcpAgents(),
+        client.listDiffs()
+      ]);
+      setAcpPresets(agents);
+      if (agents.length > 0) {
+        setSelectedPresetId((prev) =>
+          agents.some((a) => a.id === prev) ? prev : agents[0].id
+        );
+      }
+      setStagedDiffs(diffs);
+    } catch {
+      // ACP endpoints are optional during bootstrap
+    }
+  }, []);
+
   useEffect(() => {
     const client = new ChaldeasRpcClient(
       (state) => setConnection(state),
@@ -165,7 +316,8 @@ export function App() {
         } else {
           setExternalNotice(notif);
         }
-      }
+      },
+      handlePhase3bWsEvent
     );
     clientRef.current = client;
 
@@ -173,7 +325,7 @@ export function App() {
       .connect()
       .then((info) => {
         setSession(info);
-        return Promise.all([loadFromDisk(), loadCatalog(true)]);
+        return Promise.all([loadFromDisk(), loadCatalog(true), loadAcpBootstrap()]);
       })
       .catch((err) => {
         setParseError(err instanceof Error ? err.message : String(err));
@@ -185,7 +337,7 @@ export function App() {
       }
       client.disconnect();
     };
-  }, [loadCatalog, loadDocByPath, loadFromDisk]);
+  }, [handlePhase3bWsEvent, loadAcpBootstrap, loadCatalog, loadDocByPath, loadFromDisk]);
 
   const triggerPreview = useCallback(async (dsl: string, viewKey?: string) => {
     const client = clientRef.current;
@@ -421,6 +573,228 @@ export function App() {
     }
   }, []);
 
+  const handleConnectAcp = useCallback(
+    async (presetId: string, customCommand?: string, customArgs?: string[]) => {
+      const client = clientRef.current;
+      if (!client) return;
+      setAcpError(null);
+      setAcpSessionStatus({
+        sessionId: null,
+        presetId,
+        state: 'connecting',
+        detail: `Starting ${presetId}...`
+      });
+      try {
+        const res = await client.startAcpSession(presetId, customCommand, customArgs);
+        setAcpSessionStatus({
+          sessionId: res.sessionId,
+          presetId,
+          state: 'connected',
+          detail: `Session ${res.sessionId}`
+        });
+        setAcpMessages((prev) => [
+          ...prev,
+          {
+            id: `sys-${Date.now()}`,
+            role: 'system',
+            text: `Connected to ACP preset "${presetId}" (${res.sessionId}). Writes will be staged as diffs.`,
+            timestamp: Date.now()
+          }
+        ]);
+        const diffs = await client.listDiffs();
+        setStagedDiffs(diffs);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setAcpError(message);
+        setAcpSessionStatus({
+          sessionId: null,
+          presetId,
+          state: 'error',
+          detail: message
+        });
+      }
+    },
+    []
+  );
+
+  const handleDisconnectAcp = useCallback(async () => {
+    const client = clientRef.current;
+    const currentSessionId = acpSessionStatus.sessionId;
+    if (client && currentSessionId && acpSessionStatus.state === 'streaming') {
+      try {
+        await client.cancelAcpPrompt(currentSessionId);
+      } catch {
+        // Ignore cancel errors during disconnect
+      }
+    }
+    setAcpSessionStatus({
+      sessionId: null,
+      presetId: selectedPresetId,
+      state: 'disconnected',
+      detail: 'Disconnected'
+    });
+    setAcpMessages((prev) =>
+      prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+    );
+  }, [acpSessionStatus.sessionId, acpSessionStatus.state, selectedPresetId]);
+
+  const handleSendAcpPrompt = useCallback(
+    async (prompt: string) => {
+      const client = clientRef.current;
+      const sessionId = acpSessionStatus.sessionId;
+      if (!client || !sessionId) return;
+      setAcpError(null);
+      setAcpMessages((prev) => [
+        ...prev,
+        {
+          id: `user-${Date.now()}`,
+          role: 'user',
+          text: prompt,
+          timestamp: Date.now()
+        }
+      ]);
+      setAcpSessionStatus((prev) => ({
+        ...prev,
+        state: 'streaming',
+        detail: 'Running prompt...'
+      }));
+      try {
+        const res = await client.sendAcpPrompt(sessionId, prompt, {
+          viewKey: activeViewKeyRef.current || undefined,
+          selectedElementIds: selectedNodeIds,
+          selectedEdgeIds
+        });
+        setAcpSessionStatus((prev) => ({
+          ...prev,
+          state: 'connected',
+          detail: res.stopReason ? `Completed (${res.stopReason})` : 'Ready'
+        }));
+        setAcpMessages((prev) =>
+          prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+        );
+        const diffs = await client.listDiffs();
+        setStagedDiffs(diffs);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        setAcpError(message);
+        setAcpSessionStatus((prev) => ({
+          ...prev,
+          state: 'connected',
+          detail: 'Prompt failed'
+        }));
+        setAcpMessages((prev) =>
+          prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+        );
+      }
+    },
+    [acpSessionStatus.sessionId, selectedEdgeIds, selectedNodeIds]
+  );
+
+  const handleCancelAcpPrompt = useCallback(async () => {
+    const client = clientRef.current;
+    const sessionId = acpSessionStatus.sessionId;
+    if (!client || !sessionId) return;
+    try {
+      await client.cancelAcpPrompt(sessionId);
+      setAcpSessionStatus((prev) => ({
+        ...prev,
+        state: 'connected',
+        detail: 'Cancelled'
+      }));
+      setAcpMessages((prev) =>
+        prev.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+      );
+    } catch (err) {
+      setAcpError(err instanceof Error ? err.message : String(err));
+    }
+  }, [acpSessionStatus.sessionId]);
+
+  const handleApproveDiff = useCallback(
+    async (diffId: string) => {
+      const client = clientRef.current;
+      if (!client) return;
+      setDiffActionBusy(true);
+      setDiffActionError(null);
+      try {
+        const res = await client.approveDiff(diffId, activeViewKeyRef.current || undefined);
+        const nextStatus = res.status || (res.approved ? 'Approved' : 'Rejected');
+        setStagedDiffs((prev) =>
+          prev.map((d) => (d.id === diffId ? { ...d, status: nextStatus } : d))
+        );
+        if (!res.approved) {
+          setDiffActionError(res.error ?? res.message ?? 'Diff validation failed');
+          return;
+        }
+        setLayoutStatus(`Approved ${res.targetPath}`);
+        window.setTimeout(() => setLayoutStatus(''), 2400);
+        if (res.targetPath.toLowerCase().endsWith('.md')) {
+          await loadCatalog(false);
+        } else {
+          await loadFromDisk(activeViewKeyRef.current || undefined);
+        }
+      } catch (err) {
+        setDiffActionError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDiffActionBusy(false);
+      }
+    },
+    [loadCatalog, loadFromDisk]
+  );
+
+  const handleRejectDiff = useCallback(async (diffId: string, reason: string) => {
+    const client = clientRef.current;
+    if (!client) return;
+    setDiffActionBusy(true);
+    setDiffActionError(null);
+    try {
+      const res = await client.rejectDiff(diffId, reason);
+      setStagedDiffs((prev) =>
+        prev.map((d) =>
+          d.id === diffId ? { ...d, status: res.status || 'Rejected' } : d
+        )
+      );
+      setLayoutStatus(`Rejected ${res.targetPath}`);
+      window.setTimeout(() => setLayoutStatus(''), 2200);
+    } catch (err) {
+      setDiffActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDiffActionBusy(false);
+    }
+  }, []);
+
+  const handleDraftAdrFromDiff = useCallback(
+    async (proposal: StagedDiffProposal) => {
+      const client = clientRef.current;
+      if (!client) return;
+      setDiffActionBusy(true);
+      setDiffActionError(null);
+      try {
+        const fileName = proposal.targetPath.split('/').pop() ?? proposal.targetPath;
+        const title = `Update ${fileName.replace(/\.[^.]+$/, '')}`;
+        const contextSummary = `Proposed architecture change to ${proposal.targetPath} (+${proposal.addedLines}/-${proposal.removedLines} lines) in view ${activeViewKeyRef.current || 'workspace'}.`;
+        const decisionSummary = `Adopt the reviewed staged diff for ${proposal.targetPath}.`;
+        const consequencesSummary =
+          'Architecture model and living documentation remain synchronized under explicit DiffReviewFlow approval.';
+        const draft = await client.createAdrDraft(
+          title,
+          contextSummary,
+          decisionSummary,
+          consequencesSummary
+        );
+        setLatestAdrDraft(draft);
+        setRightPaneTab('acp');
+        setInspectorOpen(true);
+        setLayoutStatus(`Drafted ${draft.path}`);
+        window.setTimeout(() => setLayoutStatus(''), 2400);
+      } catch (err) {
+        setDiffActionError(err instanceof Error ? err.message : String(err));
+      } finally {
+        setDiffActionBusy(false);
+      }
+    },
+    []
+  );
+
   // Split pane dragging
   useEffect(() => {
     if (!isResizing) return;
@@ -467,6 +841,20 @@ export function App() {
       content: docDraftText
     };
   }, [activeDoc, docDraftText]);
+
+  const activeDiff = useMemo(
+    () => stagedDiffs.find((d) => d.id === activeDiffId) ?? null,
+    [activeDiffId, stagedDiffs]
+  );
+
+  const pendingDiffCount = useMemo(
+    () =>
+      stagedDiffs.filter((d) => {
+        const s = d.status.trim().toLowerCase();
+        return s === '' || s === 'pending' || s === 'validated';
+      }).length,
+    [stagedDiffs]
+  );
 
   const activeSaveHandler =
     appMode === 'studio' && studioTarget === 'doc' ? handleSaveDoc : handleSaveDsl;
@@ -586,9 +974,9 @@ export function App() {
               className={`btn ${inspectorOpen ? 'btn-active-toggle' : ''}`}
               onClick={() => setInspectorOpen((prev) => !prev)}
               aria-pressed={inspectorOpen}
-              title="Toggle AI Context & Validation Inspector"
+              title="Toggle AI Context Inspector & ACP Agent Panel"
             >
-              AI Context
+              AI Studio{pendingDiffCount > 0 ? ` (${pendingDiffCount})` : ''}
             </button>
           )}
 
@@ -952,25 +1340,106 @@ export function App() {
                 </ReactFlowProvider>
               </>
             )}
+
+            {activeDiff && (
+              <DiffReviewEditor
+                proposal={activeDiff}
+                busy={diffActionBusy}
+                error={diffActionError}
+                onApprove={(diffId) => void handleApproveDiff(diffId)}
+                onReject={(diffId, reason) => void handleRejectDiff(diffId, reason)}
+                onDraftAdr={(proposal) => void handleDraftAdrFromDiff(proposal)}
+                onClose={() => {
+                  setActiveDiffId(null);
+                  setDiffActionError(null);
+                }}
+              />
+            )}
           </section>
 
           {inspectorOpen && (
-            <SelectionInspector
-              viewKey={activeViewKey}
-              selectedNodeIds={selectedNodeIds}
-              selectedEdgeIds={selectedEdgeIds}
-              selectionContext={selectionContext}
-              loading={selectionLoading}
-              error={selectionError}
-              validationResult={validationResult}
-              validating={validatingDsl}
-              onValidateDsl={() => void handleValidateDsl()}
-              onOpenDoc={handleOpenInspectorDoc}
-              onClose={() => setInspectorOpen(false)}
-            />
+            <aside className="right-panel-shell" aria-label="Studio AI Right Panel">
+              <div className="right-panel-tabs" role="tablist" aria-label="Right panel tabs">
+                <div className="right-panel-tab-group">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightPaneTab === 'inspector'}
+                    className={`right-panel-tab ${rightPaneTab === 'inspector' ? 'is-active' : ''}`}
+                    onClick={() => setRightPaneTab('inspector')}
+                  >
+                    Inspector
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={rightPaneTab === 'acp'}
+                    className={`right-panel-tab ${rightPaneTab === 'acp' ? 'is-active' : ''}`}
+                    onClick={() => setRightPaneTab('acp')}
+                  >
+                    ACP Agent
+                    {pendingDiffCount > 0 && (
+                      <span className="right-panel-badge">{pendingDiffCount}</span>
+                    )}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="mini-switch-btn"
+                  onClick={() => setInspectorOpen(false)}
+                  title="Hide right panel"
+                >
+                  Hide
+                </button>
+              </div>
+
+              <div className="right-panel-content">
+                {rightPaneTab === 'inspector' ? (
+                  <SelectionInspector
+                    viewKey={activeViewKey}
+                    selectedNodeIds={selectedNodeIds}
+                    selectedEdgeIds={selectedEdgeIds}
+                    selectionContext={selectionContext}
+                    loading={selectionLoading}
+                    error={selectionError}
+                    validationResult={validationResult}
+                    validating={validatingDsl}
+                    onValidateDsl={() => void handleValidateDsl()}
+                    onOpenDoc={handleOpenInspectorDoc}
+                  />
+                ) : (
+                  <AcpChatPanel
+                    presets={acpPresets}
+                    selectedPresetId={selectedPresetId}
+                    onSelectPreset={setSelectedPresetId}
+                    sessionStatus={acpSessionStatus}
+                    messages={acpMessages}
+                    selectedElementIds={selectedNodeIds}
+                    selectedEdgeIds={selectedEdgeIds}
+                    activeViewKey={activeViewKey}
+                    diffs={stagedDiffs}
+                    activeDiffId={activeDiffId}
+                    latestAdrDraft={latestAdrDraft}
+                    error={acpError}
+                    onConnect={(presetId, cmd, args) =>
+                      void handleConnectAcp(presetId, cmd, args)
+                    }
+                    onDisconnect={() => void handleDisconnectAcp()}
+                    onSendPrompt={(prompt) => void handleSendAcpPrompt(prompt)}
+                    onCancelPrompt={() => void handleCancelAcpPrompt()}
+                    onOpenDiff={(diffId) => {
+                      setActiveDiffId(diffId);
+                      setDiffActionError(null);
+                    }}
+                    onDismissAdrDraft={() => setLatestAdrDraft(null)}
+                  />
+                )}
+              </div>
+            </aside>
           )}
         </main>
       )}
     </div>
   );
 }
+
