@@ -261,21 +261,33 @@ export function App() {
         );
         const statusLower = event.status.trim().toLowerCase();
         if (statusLower === 'approved') {
-          const targetPath = (event.targetPath ?? '').toLowerCase();
+          const approvedPath = event.targetPath ?? '';
+          const targetPath = approvedPath.toLowerCase();
           if (targetPath.endsWith('.md')) {
             void loadCatalog(false);
+            const currentDocPath = activeDocPathRef.current;
+            if (currentDocPath && approvedPath.endsWith(currentDocPath)) {
+              if (docDraftRef.current === savedDocRef.current) {
+                void loadDocByPath(currentDocPath, false);
+              } else {
+                setExternalNotice({
+                  file: approvedPath,
+                  timestamp: Date.now()
+                });
+              }
+            }
           } else if (dslRef.current === savedDslRef.current) {
             void loadFromDisk(activeViewKeyRef.current || undefined);
           } else {
             setExternalNotice({
-              file: event.targetPath || 'workspace.dsl',
+              file: approvedPath || 'workspace.dsl',
               timestamp: Date.now()
             });
           }
         }
       }
     },
-    [loadCatalog, loadFromDisk]
+    [loadCatalog, loadDocByPath, loadFromDisk]
   );
 
   const loadAcpBootstrap = useCallback(async () => {
@@ -734,6 +746,17 @@ export function App() {
         window.setTimeout(() => setLayoutStatus(''), 2400);
         if (res.targetPath.toLowerCase().endsWith('.md')) {
           await loadCatalog(false);
+          const currentDocPath = activeDocPathRef.current;
+          if (currentDocPath && res.targetPath.endsWith(currentDocPath)) {
+            if (docDraftRef.current === savedDocRef.current) {
+              await loadDocByPath(currentDocPath, false);
+            } else {
+              setExternalNotice({
+                file: res.targetPath,
+                timestamp: Date.now()
+              });
+            }
+          }
         } else if (dslRef.current === savedDslRef.current) {
           await loadFromDisk(activeViewKeyRef.current || undefined);
         } else {
@@ -748,7 +771,7 @@ export function App() {
         setDiffActionBusy(false);
       }
     },
-    [loadCatalog, loadFromDisk]
+    [loadCatalog, loadDocByPath, loadFromDisk]
   );
 
   const handleRejectDiff = useCallback(async (diffId: string, reason: string) => {
