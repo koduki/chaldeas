@@ -264,8 +264,13 @@ export function App() {
           const targetPath = (event.targetPath ?? '').toLowerCase();
           if (targetPath.endsWith('.md')) {
             void loadCatalog(false);
-          } else {
+          } else if (dslRef.current === savedDslRef.current) {
             void loadFromDisk(activeViewKeyRef.current || undefined);
+          } else {
+            setExternalNotice({
+              file: event.targetPath || 'workspace.dsl',
+              timestamp: Date.now()
+            });
           }
         }
       }
@@ -729,8 +734,13 @@ export function App() {
         window.setTimeout(() => setLayoutStatus(''), 2400);
         if (res.targetPath.toLowerCase().endsWith('.md')) {
           await loadCatalog(false);
-        } else {
+        } else if (dslRef.current === savedDslRef.current) {
           await loadFromDisk(activeViewKeyRef.current || undefined);
+        } else {
+          setExternalNotice({
+            file: res.targetPath || 'workspace.dsl',
+            timestamp: Date.now()
+          });
         }
       } catch (err) {
         setDiffActionError(err instanceof Error ? err.message : String(err));

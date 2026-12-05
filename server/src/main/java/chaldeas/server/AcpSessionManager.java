@@ -3,12 +3,14 @@ package chaldeas.server;
 import chaldeas.adapters.AcpAgentPreset;
 import chaldeas.adapters.AcpClientAdapter;
 import chaldeas.adapters.AcpEventListener;
+import chaldeas.adapters.ConfinedFileBridge;
 import chaldeas.adapters.StagedDiffProposal;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +45,7 @@ public final class AcpSessionManager implements AutoCloseable {
     private final Consumer<String> wsBroadcaster;
     private final Object sessionLock = new Object();
     private final ConcurrentHashMap<String, StagedDiffProposal> stagedDiffs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Object> targetWriteLocks = new ConcurrentHashMap<>();
     private final CopyOnWriteArrayList<String> diffOrder = new CopyOnWriteArrayList<>();
 
     private AcpClientAdapter activeAdapter;
@@ -212,28 +215,58 @@ public final class AcpSessionManager implements AutoCloseable {
             return new DiffResolutionOutcome(true, false, errMsg, proposal.targetPath());
         }
 
-        if (selfWriteMarker != null) {
-            selfWriteMarker.accept(isPrimaryDsl ? primaryDslPath : proposal.targetPath());
+        String targetKey = isPrimaryDsl ? primaryDslPath : proposal.targetPath();
+        Object writeLock = targetWriteLocks.computeIfAbsent(targetKey, _ -> new Object());
+
+        NgjCoreInvoker.CoreResult result = null;
+        String staleError = null;
+        RuntimeException thrown = null;
+        synchronized (writeLock) {
+            try {
+                String diskNow = ConfinedFileBridge.readOptionalFile(repoRoot.toString(), targetKey);
+                String actualOriginal = diskNow != null ? diskNow : "";
+                String expectedOriginal = proposal.originalContent() != null ? proposal.originalContent() : "";
+                if (!actualOriginal.equals(expectedOriginal)) {
+                    staleError = "Stale staged diff for '" + proposal.targetPath()
+                        + "': target file changed on disk since proposal was staged";
+                }
+            } catch (IOException | SecurityException ex) {
+                staleError = "Failed to verify target file before approval: " + ex.getMessage();
+            }
+
+            if (staleError != null) {
+                stagedDiffs.put(diffId, proposal.withStatus("Rejected"));
+            } else {
+                if (selfWriteMarker != null) {
+                    selfWriteMarker.accept(targetKey);
+                }
+                try {
+                    result = isPrimaryDsl
+                        ? coreInvoker.approveDslDiff(proposal.proposedContent(), requestedViewKey)
+                        : coreInvoker.approveDocDiff(proposal.targetPath(), proposal.proposedContent());
+                    stagedDiffs.put(diffId, proposal.withStatus(result.ok() ? "Approved" : "Rejected"));
+                } catch (RuntimeException ex) {
+                    stagedDiffs.put(diffId, proposal.withStatus("Rejected"));
+                    thrown = ex;
+                }
+            }
         }
 
-        NgjCoreInvoker.CoreResult result;
-        try {
-            result = isPrimaryDsl
-                ? coreInvoker.approveDslDiff(proposal.proposedContent(), requestedViewKey)
-                : coreInvoker.approveDocDiff(proposal.targetPath(), proposal.proposedContent());
-        } catch (RuntimeException ex) {
-            stagedDiffs.put(diffId, proposal.withStatus("Rejected"));
-            broadcastDiffResolved(diffId, "Rejected", proposal.targetPath(), ex.getMessage());
-            throw ex;
+        if (thrown != null) {
+            broadcastDiffResolved(diffId, "Rejected", proposal.targetPath(), thrown.getMessage());
+            throw thrown;
+        }
+
+        if (staleError != null) {
+            broadcastDiffResolved(diffId, "Rejected", proposal.targetPath(), staleError);
+            return new DiffResolutionOutcome(true, false, staleError, proposal.targetPath());
         }
 
         if (result.ok()) {
-            stagedDiffs.put(diffId, proposal.withStatus("Approved"));
             broadcastDiffResolved(diffId, "Approved", proposal.targetPath(), null);
             return new DiffResolutionOutcome(true, true, result.value(), proposal.targetPath());
         }
 
-        stagedDiffs.put(diffId, proposal.withStatus("Rejected"));
         broadcastDiffResolved(diffId, "Rejected", proposal.targetPath(), result.value());
         return new DiffResolutionOutcome(true, false, result.value(), proposal.targetPath());
     }
