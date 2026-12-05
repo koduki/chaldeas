@@ -1,0 +1,74 @@
+{
+  "slug": "phase3b-acp-diff-and-adr",
+  "oracleFiles": [
+    "core/src/test/java/chaldeas/oracle/Phase3bReviewCoreOracleTest.java",
+    "server/src/test/java/chaldeas/oracle/Phase3bAcpAndDiffOracleTest.java",
+    "tests/oracle/phase3b-acp-diff-adr.oracle.test.cjs"
+  ],
+  "criteria": [
+    {
+      "id": "AC-1",
+      "requirement": "CORE-DIFF-PROTOCOL-01",
+      "description": "YAME :core defines @must_resolve protocol DiffReviewFlow, deterministic buildDiffSummary, and WorkspaceService previewDiff/approveDslDiff/approveDocDiff/rejectDiff writing only workspace.dsl (never workspace.json) or confined docs/*.md.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-2",
+      "requirement": "CORE-ADR-DRAFT-01",
+      "description": "YAME :core deterministic ADR draft engine generates next sequential docs/adr/NNNN-<slug>.md with Status: Proposed and MADR sections without overwriting existing ADRs.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-3",
+      "requirement": "ACP-SDK-CONFINEMENT-01",
+      "description": "Official ACP Java SDK (0.83.0, acp-core + acp-json-jackson2 with Jackson 2.18.3 BOM) advertises terminal=false, confines fs/read_text_file via ConfinedFileBridge, and intercepts fs/write_text_file into staged Unified Diff queue without writing disk.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-4",
+      "requirement": "SERVER-ACP-REST-01",
+      "description": "ChaldeasServer exposes /api/acp/{agents,session,prompt,cancel}, /api/diffs{,/{id}/approve,/{id}/reject}, and /api/adr/draft routed through AcpSessionManager and NgjCoreInvoker.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-5",
+      "requirement": "SERVER-WS-CONCURRENCY-01",
+      "description": "ChaldeasServer serializes per-session WS sends via wsSendLocks and AcpSessionManager releases internal locks before broadcast so concurrent ACP streaming and WorkspaceFileWatcher events never corrupt frames or deadlock.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-6",
+      "requirement": "SECURITY-BOUNDARY-01",
+      "description": "LocalSecurityGuard rejects unauthenticated, bad-Origin, and DNS-rebinding Host requests on all new ACP/Diff/ADR routes; :server:fatJar builds cleanly with merged META-INF/services.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-7",
+      "requirement": "WEB-DIFF-ACP-UI-01",
+      "description": "Web Studio provides Monaco DiffEditor (DiffReviewEditor.tsx) and right-pane tabbed AcpChatPanel.tsx with zero raw HTML sinks and passing pnpm --dir web run build.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    },
+    {
+      "id": "AC-8",
+      "requirement": "ARCH-GUARDS-01",
+      "description": "All non-ignorable guards, oracle suites, Gradle check + fatJar, and web build pass with zero @SuppressWarnings and strict :core isolation.",
+      "automated": true,
+      "passed": true,
+      "status": "PASSED"
+    }
+  ]
+}

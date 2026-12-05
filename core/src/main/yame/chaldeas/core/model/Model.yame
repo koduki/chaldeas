@@ -365,3 +365,37 @@ public record SelectionContextResult(
     promptSummary: String
 );
 
+@derive(JsonCodec)
+public record DiffSummary(
+    targetPath: String,
+    hasChanges: Bool,
+    addedLines: Int,
+    removedLines: Int,
+    unifiedDiff: String
+);
+
+@derive(JsonCodec)
+public record AdrDraft(
+    path: String,
+    number: String,
+    title: String,
+    status: String,
+    content: String
+);
+
+@derive(JsonCodec)
+public record DiffApprovalResult(
+    approved: Bool,
+    status: String,
+    targetPath: String,
+    summary: DiffSummary,
+    message: String
+);
+
+@derive(JsonCodec)
+public record DiffRejectionResult(
+    approved: Bool,
+    status: String,
+    targetPath: String,
+    reason: String
+);

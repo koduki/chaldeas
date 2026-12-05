@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.javalin.Javalin;
 import io.javalin.http.Context;
+import io.javalin.http.HandlerType;
 import io.javalin.http.HttpStatus;
 import io.javalin.http.staticfiles.Location;
 import io.javalin.websocket.WsContext;
@@ -21,6 +22,7 @@ import java.io.OutputStream;
 import java.io.PrintStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +50,8 @@ public final class ChaldeasServer implements AutoCloseable {
     private final String devOrigin;
     private final NgjCoreInvoker coreInvoker;
     private final Map<String, WsContext> wsSessions = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<WsContext, Object> wsSendLocks = new ConcurrentHashMap<>();
+    private final AcpSessionManager acpSessionManager;
 
     private LocalSecurityGuard securityGuard;
     private WorkspaceFileWatcher fileWatcher;
@@ -75,6 +79,7 @@ public final class ChaldeasServer implements AutoCloseable {
         this.staticDir = staticDir;
         this.devOrigin = devOrigin;
         this.coreInvoker = new NgjCoreInvoker(this.repoRoot, this.dslRelPath, this.jsonRelPath);
+        this.acpSessionManager = new AcpSessionManager(this.repoRoot, this.coreInvoker, this::broadcastWsJson);
     }
 
     public int start() throws IOException {
@@ -215,19 +220,13 @@ public final class ChaldeasServer implements AutoCloseable {
             sendCoreJson(ctx, coreInvoker.saveDslAndPreview(dsl, viewKey));
         });
 
-        app.put("/api/layout", ctx -> {
-            if (fileWatcher != null) {
-                fileWatcher.markSelfWrite("workspace.json");
-            }
-            sendCoreJson(ctx, coreInvoker.saveLayout(ctx.body()));
-        });
+        app.put("/api/layout", this::handleSaveLayout);
+        app.post("/api/layout", this::handleSaveLayout);
 
         app.post("/api/layout/reset", ctx -> {
             JsonNode body = MAPPER.readTree(ctx.body());
             String viewKey = body != null ? body.path("viewKey").asText("") : "";
-            if (fileWatcher != null) {
-                fileWatcher.markSelfWrite("workspace.json");
-            }
+            markSelfWrite("workspace.json");
             sendCoreJson(ctx, coreInvoker.resetLayout(viewKey));
         });
 
@@ -242,30 +241,205 @@ public final class ChaldeasServer implements AutoCloseable {
             JsonNode body = MAPPER.readTree(ctx.body());
             String path = body != null ? body.path("path").asText("") : "";
             String content = body != null ? body.path("content").asText("") : "";
-            if (fileWatcher != null) {
-                fileWatcher.markSelfWrite(path);
-            }
+            markSelfWrite(path);
             sendCoreJson(ctx, coreInvoker.saveDoc(path, content));
+        });
+
+        // Phase 3b: ACP Agent Integration, Staged Diff Review & ADR Draft Engine
+        app.get("/api/acp/agents", ctx -> ctx.json(Map.of("agents", acpSessionManager.listAgents())));
+
+        app.post("/api/acp/session", ctx -> {
+            JsonNode body = parseJsonOrEmpty(ctx.body());
+            String presetId = body.path("presetId").asText("custom");
+            String command = body.path("command").asText("");
+            List<String> args = readStringList(body, "args");
+            try {
+                AcpSessionManager.SessionStartResult res = acpSessionManager.startSession(presetId, command, args);
+                ctx.status(HttpStatus.OK).json(res);
+            } catch (IllegalArgumentException e) {
+                ctx.status(HttpStatus.BAD_REQUEST).json(Map.of("error", e.getMessage()));
+            } catch (RuntimeException e) {
+                ctx.status(HttpStatus.BAD_REQUEST).json(Map.of(
+                    "error", e.getMessage() != null ? e.getMessage() : "Failed to start ACP session"
+                ));
+            }
+        });
+
+        app.post("/api/acp/prompt", ctx -> {
+            JsonNode body = parseJsonOrEmpty(ctx.body());
+            String sessionId = body.path("sessionId").asText("");
+            String prompt = body.path("prompt").asText("");
+            String viewKey = body.path("viewKey").asText("");
+            List<String> selectedElementIds = readStringList(body, "selectedElementIds");
+            List<String> selectedEdgeIds = readStringList(body, "selectedEdgeIds");
+            try {
+                AcpSessionManager.PromptResult res = acpSessionManager.sendPrompt(
+                    sessionId,
+                    prompt,
+                    viewKey,
+                    selectedElementIds,
+                    selectedEdgeIds
+                );
+                ctx.status(HttpStatus.OK).json(res);
+            } catch (IllegalStateException | IllegalArgumentException e) {
+                ctx.status(HttpStatus.BAD_REQUEST).json(Map.of("error", e.getMessage()));
+            } catch (RuntimeException e) {
+                ctx.status(HttpStatus.BAD_REQUEST).json(Map.of(
+                    "error", e.getMessage() != null ? e.getMessage() : "ACP prompt execution failed"
+                ));
+            }
+        });
+
+        app.post("/api/acp/cancel", ctx -> {
+            JsonNode body = parseJsonOrEmpty(ctx.body());
+            String sessionId = body.path("sessionId").asText("");
+            AcpSessionManager.CancelResult res = acpSessionManager.cancelPrompt(sessionId);
+            ctx.status(HttpStatus.OK).json(res);
+        });
+
+        app.get("/api/diffs", ctx -> ctx.json(Map.of("diffs", acpSessionManager.listDiffs())));
+
+        app.post("/api/diffs/{id}/approve", ctx -> {
+            String diffId = ctx.pathParam("id");
+            JsonNode body = parseJsonOrEmpty(ctx.body());
+            Optional<String> viewKey = optionalText(body, "viewKey");
+            AcpSessionManager.DiffResolutionOutcome outcome = acpSessionManager.approveDiff(
+                diffId,
+                viewKey,
+                this::markSelfWrite
+            );
+            ctx.contentType("application/json; charset=utf-8");
+            if (!outcome.found()) {
+                ctx.status(HttpStatus.NOT_FOUND).json(Map.of(
+                    "approved", false,
+                    "status", "NotFound",
+                    "error", outcome.jsonOrError()
+                ));
+                return;
+            }
+            if (outcome.ok()) {
+                ctx.status(HttpStatus.OK).result(outcome.jsonOrError());
+                return;
+            }
+            String err = outcome.jsonOrError() != null ? outcome.jsonOrError() : "Diff approval rejected";
+            HttpStatus status = isPathConfinementError(err) ? HttpStatus.FORBIDDEN : HttpStatus.BAD_REQUEST;
+            ctx.status(status).json(Map.of(
+                "approved", false,
+                "status", "Rejected",
+                "targetPath", outcome.targetPath() != null ? outcome.targetPath() : "",
+                "error", err
+            ));
+        });
+
+        app.post("/api/diffs/{id}/reject", ctx -> {
+            String diffId = ctx.pathParam("id");
+            JsonNode body = parseJsonOrEmpty(ctx.body());
+            String reason = body.path("reason").asText("");
+            AcpSessionManager.DiffResolutionOutcome outcome = acpSessionManager.rejectDiff(diffId, reason);
+            if (!outcome.found()) {
+                ctx.status(HttpStatus.NOT_FOUND).json(Map.of(
+                    "rejected", false,
+                    "status", "NotFound",
+                    "error", outcome.jsonOrError()
+                ));
+                return;
+            }
+            sendCoreJson(ctx, new NgjCoreInvoker.CoreResult(outcome.ok(), outcome.jsonOrError()));
+        });
+
+        app.post("/api/adr/draft", ctx -> {
+            JsonNode body = parseJsonOrEmpty(ctx.body());
+            String title = body.path("title").asText("");
+            String contextSummary = body.path("contextSummary").asText("");
+            String decisionSummary = body.path("decisionSummary").asText("");
+            String consequencesSummary = body.path("consequencesSummary").asText("");
+            boolean stageAsDiff = body.path("stageAsDiff").asBoolean(false);
+            NgjCoreInvoker.CoreResult res = acpSessionManager.createAdrDraft(
+                title,
+                contextSummary,
+                decisionSummary,
+                consequencesSummary,
+                stageAsDiff
+            );
+            sendCoreJson(ctx, res);
         });
     }
 
+    private void handleSaveLayout(Context ctx) {
+        markSelfWrite("workspace.json");
+        sendCoreJson(ctx, coreInvoker.saveLayout(ctx.body()));
+    }
+
+    private void markSelfWrite(String pathOrFileName) {
+        if (fileWatcher != null && pathOrFileName != null && !pathOrFileName.isBlank()) {
+            fileWatcher.markSelfWrite(pathOrFileName);
+        }
+    }
+
+    private static JsonNode parseJsonOrEmpty(String rawBody) throws JsonProcessingException {
+        if (rawBody == null || rawBody.isBlank()) {
+            return MAPPER.createObjectNode();
+        }
+        JsonNode parsed = MAPPER.readTree(rawBody);
+        return parsed != null ? parsed : MAPPER.createObjectNode();
+    }
+
+    private static List<String> readStringList(JsonNode body, String field) {
+        List<String> list = new ArrayList<>();
+        if (body != null && body.has(field) && body.get(field).isArray()) {
+            for (JsonNode item : body.get(field)) {
+                if (item != null && !item.isNull()) {
+                    list.add(item.asText(""));
+                }
+            }
+        }
+        return list;
+    }
+
     private void registerWebSocketRoute() {
+        app.addHttpHandler(HandlerType.WEBSOCKET_BEFORE_UPGRADE, "/ws", ctx -> {
+            if (!securityGuard.isHostAllowed(ctx.host())) {
+                ctx.status(HttpStatus.FORBIDDEN).result("Forbidden host header");
+                ctx.skipRemainingHandlers();
+                return;
+            }
+            if (!securityGuard.isOriginAllowed(ctx.header("Origin"))) {
+                ctx.status(HttpStatus.FORBIDDEN).result("Forbidden Origin");
+                ctx.skipRemainingHandlers();
+                return;
+            }
+            if (!securityGuard.isTokenValid(ctx.queryParam("token"))) {
+                ctx.status(HttpStatus.UNAUTHORIZED).result("Unauthorized WebSocket connection");
+                ctx.skipRemainingHandlers();
+            }
+        });
+
         app.ws("/ws", ws -> {
             ws.onConnect(ctx -> {
+                String hostHeader = ctx.host();
                 String origin = ctx.header("Origin");
                 String token = ctx.queryParam("token");
-                if (!securityGuard.isOriginAllowed(origin) || !securityGuard.isTokenValid(token)) {
+                if (!securityGuard.isHostAllowed(hostHeader)
+                    || !securityGuard.isOriginAllowed(origin)
+                    || !securityGuard.isTokenValid(token)) {
                     ctx.closeSession(1008, "Unauthorized WebSocket connection");
                     return;
                 }
+                wsSendLocks.putIfAbsent(ctx, new Object());
                 wsSessions.put(ctx.sessionId(), ctx);
             });
-            ws.onClose(ctx -> wsSessions.remove(ctx.sessionId()));
-            ws.onError(ctx -> wsSessions.remove(ctx.sessionId()));
+            ws.onClose(ctx -> {
+                wsSessions.remove(ctx.sessionId());
+                wsSendLocks.remove(ctx);
+            });
+            ws.onError(ctx -> {
+                wsSessions.remove(ctx.sessionId());
+                wsSendLocks.remove(ctx);
+            });
             ws.onMessage(ctx -> {
                 String response = handleJsonRpc(ctx.message());
                 if (response != null) {
-                    ctx.send(response);
+                    sendWsSerialized(ctx, response);
                 }
             });
         });
@@ -370,13 +544,33 @@ public final class ChaldeasServer implements AutoCloseable {
             ObjectNode params = notif.putObject("params");
             params.put("file", fileName);
             params.put("timestamp", System.currentTimeMillis());
-            String payload = MAPPER.writeValueAsString(notif);
-            for (WsContext session : wsSessions.values()) {
-                if (session.session.isOpen()) {
-                    session.send(payload);
-                }
-            }
+            broadcastWsJson(MAPPER.writeValueAsString(notif));
         } catch (Exception ignored) {
+        }
+    }
+
+    private void broadcastWsJson(String payload) {
+        if (payload == null) {
+            return;
+        }
+        for (WsContext session : wsSessions.values()) {
+            try {
+                sendWsSerialized(session, payload);
+            } catch (Exception ignored) {
+                // Best-effort broadcast; closed sessions are evicted in onClose/onError
+            }
+        }
+    }
+
+    private void sendWsSerialized(WsContext ctx, String payload) {
+        if (ctx == null || payload == null || !ctx.session.isOpen()) {
+            return;
+        }
+        Object lock = wsSendLocks.computeIfAbsent(ctx, _ -> new Object());
+        synchronized (lock) {
+            if (ctx.session.isOpen()) {
+                ctx.send(payload);
+            }
         }
     }
 
@@ -699,6 +893,7 @@ public final class ChaldeasServer implements AutoCloseable {
 
     @Override
     public void close() {
+        acpSessionManager.close();
         if (fileWatcher != null) {
             fileWatcher.close();
         }

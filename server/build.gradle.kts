@@ -20,6 +20,7 @@ dependencies {
     implementation(project(":host-adapters"))
     implementation("dev.yame:yame-runtime:$yameVersion")
     implementation("io.javalin:javalin:$javalinVersion")
+    implementation(enforcedPlatform("com.fasterxml.jackson:jackson-bom:$jacksonVersion"))
     implementation("com.fasterxml.jackson.core:jackson-databind:$jacksonVersion")
     implementation("org.slf4j:slf4j-simple:$slf4jVersion")
 

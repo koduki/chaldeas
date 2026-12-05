@@ -48,7 +48,8 @@ public final class DocsBridge {
             for (Path p : mdPaths) {
                 Path realPath = p.toRealPath();
                 if (!realPath.startsWith(root)) {
-                    throw new SecurityException("Markdown file escapes repository root: " + p);
+                    // Never read or expose symlinks escaping repoRoot during catalog discovery.
+                    continue;
                 }
                 String relPath = root.relativize(realPath).toString().replace('\\', '/');
                 String content = Files.readString(realPath, StandardCharsets.UTF_8);

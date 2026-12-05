@@ -248,3 +248,129 @@ export interface SelectionContextResult {
 
 export type AppMode = 'portal' | 'studio';
 export type VisualMode = 'c4' | 'cloud';
+export type RightPaneTab = 'inspector' | 'acp';
+
+// Phase 3b: ACP Agent Integration, Diff Review Protocol & ADR Draft Engine
+
+export interface AcpAgentPreset {
+  id: string;
+  label: string;
+  command: string;
+  args: string[];
+  description: string;
+}
+
+export type AcpConnectionState =
+  | 'disconnected'
+  | 'connecting'
+  | 'connected'
+  | 'streaming'
+  | 'error';
+
+export interface AcpSessionStatus {
+  sessionId: string | null;
+  presetId: string;
+  state: AcpConnectionState;
+  detail: string;
+}
+
+export interface AcpSessionStartResponse {
+  sessionId: string;
+  presetId?: string;
+  status?: string;
+}
+
+export interface AcpPromptResponse {
+  ok?: boolean;
+  sessionId?: string;
+  status?: string;
+  stopReason?: string;
+}
+
+export interface AcpCancelResponse {
+  cancelled?: boolean;
+  sessionId?: string;
+  status?: string;
+}
+
+export interface AcpChatMessage {
+  id: string;
+  role: 'user' | 'agent' | 'system';
+  kind?: string;
+  text: string;
+  timestamp: number;
+  streaming?: boolean;
+}
+
+export type StagedDiffTargetKind = 'dsl' | 'doc';
+export type StagedDiffStatus = 'Pending' | 'Validated' | 'Approved' | 'Rejected';
+
+export interface StagedDiffProposal {
+  id: string;
+  targetPath: string;
+  targetKind: StagedDiffTargetKind | string;
+  originalContent: string;
+  proposedContent: string;
+  unifiedDiff: string;
+  addedLines: number;
+  removedLines: number;
+  status: StagedDiffStatus | string;
+}
+
+export interface AdrDraft {
+  path: string;
+  number: number | string;
+  title: string;
+  status: string;
+  content: string;
+}
+
+export interface DiffApprovalResult {
+  approved: boolean;
+  targetPath: string;
+  status: string;
+  message?: string;
+  error?: string | null;
+  workspaceStateJson?: string | null;
+}
+
+export interface DiffRejectionResult {
+  rejected: boolean;
+  targetPath: string;
+  status: string;
+  reason: string;
+}
+
+export interface AcpChunkWsEvent {
+  type: 'acp_chunk';
+  sessionId?: string;
+  kind?: string;
+  text: string;
+}
+
+export interface AcpStatusWsEvent {
+  type: 'acp_status';
+  sessionId?: string;
+  status: string;
+  detail?: string;
+}
+
+export interface DiffProposedWsEvent {
+  type: 'diff_proposed';
+  proposal: StagedDiffProposal;
+}
+
+export interface DiffResolvedWsEvent {
+  type: 'diff_resolved';
+  id: string;
+  status: string;
+  targetPath?: string;
+  reason?: string;
+}
+
+export type Phase3bWsEvent =
+  | AcpChunkWsEvent
+  | AcpStatusWsEvent
+  | DiffProposedWsEvent
+  | DiffResolvedWsEvent;
+
